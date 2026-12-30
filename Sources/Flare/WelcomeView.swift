@@ -10,10 +10,9 @@ struct WelcomeView: View {
     let finish: () -> Void
 
     private static var reason: String {
-        let reason = "Flare only needs Accessibility access, to turn the names you type into emoji. What you type stays on your Mac."
         // System Settings renamed the list in macOS 27
-        guard #available(macOS 27, *) else { return reason }
-        return reason + " macOS lists it as Device Control and Data Access."
+        let name = if #available(macOS 27, *) { "Accessibility access (Device Control and Data Access)" } else { "Accessibility access" }
+        return "Flare only needs \(name), to turn the names you type into emoji. What you type stays on your Mac."
     }
 
     var body: some View {
