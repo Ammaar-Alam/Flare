@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "face.smiling", accessibilityDescription: "Flare")
+        statusItem.button?.image = .menuBarMark
         let menu = NSMenu()
         menu.addItem(withTitle: "Quit Flare", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
@@ -62,4 +62,22 @@ extension AppDelegate: NSWindowDelegate {
         guide.close()
         welcomeWindow = nil
     }
+}
+
+private extension NSImage {
+    /// The icon's colon and smile in one color, for the menu bar
+    static let menuBarMark: NSImage = {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            let smile = NSBezierPath()
+            smile.appendArc(withCenter: NSPoint(x: 6.5, y: 9), radius: 6.5, startAngle: -45, endAngle: 45)
+            smile.lineWidth = 2
+            smile.lineCapStyle = .round
+            smile.stroke()
+            for y in [6.5, 11.5] { NSBezierPath(ovalIn: NSRect(x: 4.8, y: y - 1.2, width: 2.4, height: 2.4)).fill() }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Flare"
+        return image
+    }()
 }

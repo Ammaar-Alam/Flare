@@ -1,61 +1,81 @@
 import SwiftUI
 
 extension Color {
-    static let flare = Color(red: 1, green: 0.44, blue: 0.24)
-    static let duskTop = Color(red: 0.23, green: 0.16, blue: 0.55)
-    static let duskBottom = Color(red: 0.07, green: 0.04, blue: 0.2)
+    static let flare = Color(red: 1, green: 0.48, blue: 0.24)
 }
 
 struct WelcomeView: View {
     let isAllowed: Bool
     let allow: () -> Void
     let finish: () -> Void
-    @State private var landed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 56, height: 56)
+                .accessibilityHidden(true)
+            TypingDemo()
+                .padding(.top, 32)
+            Spacer()
+            Text(isAllowed ? "You’re all set" : "Meet Flare")
+                .font(.system(size: 15, weight: .semibold))
+            Text(isAllowed
+                ? "Flare is in your menu bar."
+                : "To notice an emoji name and swap in the emoji, Flare needs \(AccessGuide.permission). What you type stays on your Mac.")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 340, alignment: .leading)
+                .padding(.top, 4)
+            Button(isAllowed ? "Done" : "Allow Access", action: isAllowed ? finish : allow)
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .tint(.flare)
+                .keyboardShortcut(.defaultAction)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.top, 20)
+        }
+        .padding(.top, 52)
+        .padding([.horizontal, .bottom], 28)
+        .frame(width: 440, height: 380)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .ignoresSafeArea()
+        .animation(.easeOut(duration: 0.25), value: isAllowed)
+    }
+}
+
+/// Short messages being typed, each ending in a shortcode that turns into its emoji
+private struct TypingDemo: View {
+    private static let messages = [("we have liftoff ", ":rocket:", "🚀"), ("that’s so good ", ":fire:", "🔥"), ("see you there ", ":wave:", "👋")]
+    @State private var text = messages[0].0
+    @State private var ending = messages[0].2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                LinearGradient(colors: [.duskTop, .duskBottom], startPoint: .top, endPoint: .bottom)
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable()
-                    .frame(width: 128, height: 128)
-                    .shadow(color: .flare.opacity(0.45), radius: 36)
-                    .offset(x: landed ? 0 : -180, y: landed ? 8 : 200)
-                    .accessibilityHidden(true)
+        Text("\(text)\(Text(ending).foregroundStyle(Color.flare))")
+            .font(.system(size: 28, weight: .medium))
+            .frame(height: 36)
+            .accessibilityHidden(true)
+            .task { if !reduceMotion { try? await play() } }
+    }
+
+    private func play() async throws {
+        while true {
+            for (message, shortcode, emoji) in Self.messages {
+                (text, ending) = ("", "")
+                for character in message {
+                    text.append(character)
+                    try await Task.sleep(for: .milliseconds(45))
+                }
+                for character in shortcode {
+                    ending.append(character)
+                    try await Task.sleep(for: .milliseconds(85))
+                }
+                ending = emoji
+                try await Task.sleep(for: .seconds(2))
             }
-            .frame(height: 232)
-            .clipped()
-            VStack(spacing: 6) {
-                Text(isAllowed ? "You’re all set" : "Meet Flare")
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
-                Text(isAllowed ? "Flare is ready when you are." : "Emoji at your fingertips, in every app.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
-            }
-            .contentTransition(.opacity)
-            .padding(.top, 28)
-            Spacer()
-            Button(action: isAllowed ? finish : allow) {
-                Text(isAllowed ? "Done" : "Turn On Flare")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(width: 200, height: 24)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(.flare)
-            .keyboardShortcut(.defaultAction)
-            Text(isAllowed ? " " : "macOS calls this Accessibility access.")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-                .padding(.top, 10)
-                .padding(.bottom, 22)
-        }
-        .frame(width: 440, height: 440)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .ignoresSafeArea()
-        .animation(.smooth, value: isAllowed)
-        .onAppear {
-            withAnimation(reduceMotion ? nil : .spring(duration: 0.9, bounce: 0.3)) { landed = true }
         }
     }
 }

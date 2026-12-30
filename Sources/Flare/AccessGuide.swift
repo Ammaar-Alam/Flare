@@ -10,6 +10,11 @@ final class AccessGuide {
 
     private static let settings = "com.apple.systempreferences"
 
+    /// What System Settings calls the Accessibility permission
+    static var permission: String {
+        if #available(macOS 27, *) { "Device Control and Data Access" } else { "Accessibility" }
+    }
+
     func show(onGranted: @escaping () -> Void) {
         self.onGranted = onGranted
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
@@ -73,34 +78,69 @@ final class AccessGuide {
 }
 
 struct AccessGuideView: View {
-    @State private var lifted = false
+    var body: some View {
+        HStack(spacing: 16) {
+            AppIconDragSource().frame(width: 52, height: 52)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Drag Flare into the list above").font(.system(size: 13, weight: .semibold))
+                Text("It needs \(AccessGuide.permission) to turn the names you type into emoji.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: 264, alignment: .leading)
+            RisingArrow().frame(width: 12, height: 34).accessibilityHidden(true)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 20)
+        .padding(.vertical, 14)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .padding(12)
+    }
+}
+
+/// A hairline arrow that draws itself upward, then fades
+private struct RisingArrow: View {
+    private enum Phase: CaseIterable { case empty, drawn, faded }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 14) {
-            AppIconDragSource()
-                .frame(width: 56, height: 56)
-                .offset(y: lifted ? -4 : 2)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Drag Flare into the list above").font(.system(size: 14, weight: .semibold))
-                Text("That turns it on.").font(.system(size: 12)).foregroundStyle(.secondary)
+        if reduceMotion {
+            arrow(drawn: 1)
+        } else {
+            PhaseAnimator(Phase.allCases) { phase in
+                arrow(drawn: phase == .empty ? 0 : 1).opacity(phase == .faded ? 0 : 1)
+            } animation: { phase in
+                switch phase {
+                case .empty: nil
+                case .drawn: .timingCurve(0.16, 1, 0.3, 1, duration: 1.1)
+                case .faded: .easeOut(duration: 0.5).delay(0.7)
+                }
             }
-            Image(systemName: "arrow.up")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Color.flare)
-                .offset(y: lifted ? -4 : 2)
-                .accessibilityHidden(true)
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 22)
-        .padding(.vertical, 12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-        .padding(12)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever()) { lifted = true }
         }
     }
+
+    private func arrow(drawn: CGFloat) -> some View {
+        // two mirrored halves, so both sides of the tip appear together
+        ZStack {
+            Half().trim(to: drawn).stroke(Color.flare, style: .hairline)
+            Half().trim(to: drawn).stroke(Color.flare, style: .hairline).scaleEffect(x: -1)
+        }
+    }
+
+    private struct Half: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path {
+                $0.move(to: CGPoint(x: rect.midX, y: rect.maxY))
+                $0.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
+                $0.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.width / 2))
+            }
+        }
+    }
+}
+
+private extension StrokeStyle {
+    static let hairline = StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
 }
 
 /// Flare's icon as a file that System Settings accepts, which SwiftUI's own dragging does not provide
