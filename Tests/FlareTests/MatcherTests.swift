@@ -12,7 +12,7 @@ struct MatcherTests {
         var matcher = Matcher()
         _ = type(text, into: &matcher)
         #expect(matcher.query == "sob")
-        #expect(matcher.typedLength == 4)
+        #expect(matcher.typed == ":sob")
     }
 
     @Test(arguments: ["10:30", "https://example", "note:this", ":s", ":)", ":30", ":100", ": hi", "::sob"])
@@ -60,7 +60,7 @@ struct MatcherTests {
         #expect(matcher.query == nil)
         _ = type("::sob", into: &matcher)
         #expect(matcher.query == "sob")
-        #expect(matcher.typedLength == 5)
+        #expect(matcher.typed == "::sob")
         #expect(matcher.type(":") == "sob")
     }
 

@@ -8,7 +8,7 @@ final class Focus: NSObject {
     var disabledApps: [String] { didSet { moved() } }
     /// Called when the cursor may have moved to another place
     private let onMove: (_ isAllowed: Bool) -> Void
-    private var clicks: Any?
+    private var clicks: [Any?] = []
 
     init(disabledApps: [String], onMove: @escaping (Bool) -> Void) {
         self.disabledApps = disabledApps
@@ -18,7 +18,15 @@ final class Focus: NSObject {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.1)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(moved), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(moved), name: .init(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil)
-        clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in self?.moved() }
+        let buttons: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        clicks = [
+            NSEvent.addGlobalMonitorForEvents(matching: buttons) { [weak self] _ in self?.moved() },
+            // Flare's own windows, but not the popup
+            NSEvent.addLocalMonitorForEvents(matching: buttons) { [weak self] event in
+                if event.window?.canBecomeKey == true { self?.moved() }
+                return event
+            }
+        ]
         moved()
     }
 
@@ -64,28 +72,57 @@ final class Focus: NSObject {
 
     // MARK: cursor
 
-    private static func field() -> AXUIElement? {
+    nonisolated private static func field() -> AXUIElement? {
         guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
-        let element = AXUIElementCreateApplication(app.processIdentifier)
-        if let field = copy(element, kAXFocusedUIElementAttribute) { return (field as! AXUIElement) }
-        // Electron apps share their text only after being asked
-        AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        return nil
+        return copy(AXUIElementCreateApplication(app.processIdentifier), kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
+    }
+
+    /// Electron apps and Chrome share their text only after being asked. Once is enough, Chrome starts its delay over each time
+    private static func askToShare() {
+        guard let app = NSWorkspace.shared.frontmostApplication?.processIdentifier, app != asked else { return }
+        asked = app
+        let element = AXUIElementCreateApplication(app)
+        if AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue) != .success {
+            AXUIElementSetAttributeValue(element, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        }
+    }
+
+    private static var asked: pid_t?
+
+    /// Selects the text if it is right before the cursor. Works from any thread
+    nonisolated static func select(_ text: String) -> Bool {
+        // Accessibility would reach into Flare's own windows on the wrong thread
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid(), let field = field(),
+              let cursor = selectedRange(in: field), cursor.length == 0 else { return false }
+        let length = text.utf16.count
+        var range = CFRange(location: cursor.location - length, length: length)
+        var found: CFTypeRef?
+        guard range.location >= 0, let value = AXValueCreate(.cfRange, &range),
+              AXUIElementCopyParameterizedAttributeValue(field, kAXStringForRangeParameterizedAttribute as CFString, value, &found) == .success,
+              found as? String == text else { return false }
+        return AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, value) == .success
+    }
+
+    nonisolated private static func selectedRange(in field: AXUIElement) -> CFRange? {
+        var range = CFRange()
+        guard let value = copy(field, kAXSelectedTextRangeAttribute), AXValueGetValue(value as! AXValue, .cfRange, &range) else { return nil }
+        return range
     }
 
     /// The text cursor in AppKit coordinates, nil when the app does not share it
     static func cursor() -> CGRect? {
-        guard let field = field(), let primary = NSScreen.screens.first else { return nil }
+        guard let field = field() else {
+            askToShare()
+            return nil
+        }
+        guard let primary = NSScreen.screens.first else { return nil }
         guard let frame = selection(in: field) ?? markers(in: field) else { return nil }
         // Accessibility counts down from the top of the primary screen, AppKit up from its bottom
         return CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
     }
 
     private static func selection(in field: AXUIElement) -> CGRect? {
-        guard let value = copy(field, kAXSelectedTextRangeAttribute) else { return nil }
-        var range = CFRange()
-        AXValueGetValue(value as! AXValue, .cfRange, &range)
-        guard range.location > 0 else { return nil }
+        guard let range = selectedRange(in: field), range.location > 0 else { return nil }
         // many apps give no size for an empty selection, so measure the character before it
         var previous = CFRange(location: range.location - 1, length: 1)
         return AXValueCreate(.cfRange, &previous).flatMap { bounds(field, kAXBoundsForRangeParameterizedAttribute, $0) }
@@ -104,7 +141,7 @@ final class Focus: NSObject {
         return frame
     }
 
-    private static func copy(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+    nonisolated private static func copy(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
     }

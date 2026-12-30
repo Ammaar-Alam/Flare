@@ -59,9 +59,12 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
 
     private func end(after delay: TimeInterval) {
         ending?.invalidate()
-        ending = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in
+        let ending = Timer(timeInterval: delay, repeats: false) { _ in
             MainActor.assumeIsolated { self.giveBack() }
         }
+        // common, so an open dialog does not hold it up
+        RunLoop.main.add(ending, forMode: .common)
+        self.ending = ending
     }
 
     private func giveBack() {

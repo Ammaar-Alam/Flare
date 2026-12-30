@@ -21,6 +21,11 @@ struct Item: Codable, Equatable, Identifiable {
 
     private enum CodingKeys: CodingKey { case kind, category, content, name, shortcodes, keywords, tones }
 
+    /// What inserting it gives right now
+    func text(tone: Int) -> String {
+        kind == .text ? Snippet.expand(content) : toned(tone)
+    }
+
     /// 0 for no skin tone, then 1 to 5 from light to dark
     func toned(_ tone: Int) -> String {
         tone > 0 && tone <= tones.count ? tones[tone - 1] : content

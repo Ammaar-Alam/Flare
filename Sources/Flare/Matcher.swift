@@ -28,8 +28,8 @@ struct Matcher {
         return shortcode
     }
 
-    /// How many characters an insert replaces
-    var typedLength: Int { (shortcode?.count ?? 0) + (isDouble ? 2 : 1) }
+    /// The text an insert replaces
+    var typed: String { String(repeating: trigger, count: isDouble ? 2 : 1) + (shortcode ?? "") }
 
     /// Returns the finished shortcode when the character is its closing trigger
     mutating func type(_ character: Character) -> String? {

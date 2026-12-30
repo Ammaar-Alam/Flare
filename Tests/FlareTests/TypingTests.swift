@@ -14,6 +14,7 @@ struct TypingTests {
     /// Types into an empty pretend text field and returns what it ends up with
     private func type(_ text: String, then keys: [CGKeyCode] = [], flags: CGEventFlags = []) -> String {
         var field = ""
+        typing.preferences.disabledWebsites = []
         typing.reset()
         func deliver(_ event: CGEvent) {
             guard event.type == .keyDown else { return }
@@ -23,10 +24,7 @@ struct TypingTests {
             if typing.handle(event, post: deliver) { deliver(event) }
         }
         for character in text {
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
-            let units = Array(String(character).utf16)
-            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-            press(event)
+            press(key(character))
         }
         for key in keys {
             let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true)!
@@ -82,6 +80,33 @@ struct TypingTests {
         #expect(!typing.handle(key, post: { _ in }))
     }
 
+    @Test func replacesASelectionInOneStep() {
+        var keys = 0
+        typing.preferences.disabledWebsites = []
+        typing.select = { $0 == ":sob" }
+        for character in ":sob" { _ = typing.handle(key(character), post: { _ in keys += 1 }) }
+        let isPassedOn = typing.handle(key(":"), post: { _ in keys += 1 })
+        #expect(!isPassedOn)
+        // the emoji going down and up, no Backspace
+        #expect(keys == 2)
+    }
+
+    @Test func waitsForTheWebsiteAnswer() {
+        typing.reset()
+        typing.preferences.disabledWebsites = ["slack.com"]
+        for character in ":sob:" { #expect(typing.handle(key(character), post: { _ in })) }
+        for character in " :sob" { _ = typing.handle(key(character), post: { _ in }) }
+        typing.allow(true)
+        #expect(!typing.handle(key(":"), post: { _ in }))
+    }
+
+    private func key(_ character: Character) -> CGEvent {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
+        let units = Array(String(character).utf16)
+        event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        return event
+    }
+
     @Test func pausedDoesNothing() {
         typing.isPaused = true
         #expect(type(":sob:") == ":sob:")
@@ -90,7 +115,7 @@ struct TypingTests {
     @Test func longTextArrivesWhole() {
         var typed = ""
         let text = String(repeating: "👨‍👩‍👧‍👦🏴󠁧󠁢󠁥󠁮󠁧󠁿a", count: 5)
-        Inserter.replace(0, with: text) { if $0.type == .keyDown { typed += $0.characters } }
+        Inserter.type(text) { if $0.type == .keyDown { typed += $0.characters } }
         #expect(typed == text)
     }
 }

@@ -8,8 +8,11 @@ enum Inserter {
     // private, so a Shift key still held from the trigger does not change what is typed
     private static let source = CGEventSource(stateID: .privateState)
 
-    static func replace(_ count: Int, with text: String, post: (CGEvent) -> Void) {
+    static func delete(_ count: Int, post: (CGEvent) -> Void) {
         for _ in 0..<count { press(key: 51, post: post) }
+    }
+
+    static func type(_ text: String, post: (CGEvent) -> Void) {
         // one event carries at most 20 UTF-16 units, and splitting an emoji would break it
         var chunk: [UniChar] = []
         for character in text {

@@ -10,12 +10,15 @@ final class Typing {
     var onMatches: (([Match], Int) -> Void)?
     /// A shortcode may be starting
     var onTrigger: (() -> Void)?
-    /// An item was inserted as this text
+    /// An item was typed as this text
     var onInsert: ((Item, String) -> Void)?
     /// Asks for an item that cannot be typed to be pasted. Typing waits until the last argument is called
     var onPaste: ((Item, String, @escaping () -> Void) -> Void)?
     /// Asks for the browser, searching for what was typed
     var onBrowse: ((String) -> Void)?
+
+    /// Selects the text before the cursor if the app allows it, called on the listener's thread
+    var select: (String) -> Bool = { _ in false }
 
     var search: Search
     var preferences = Preferences() { didSet { configure() } }
@@ -25,6 +28,10 @@ final class Typing {
     private var selected = 0
     /// Keys pressed during a paste, nil when there is none
     private var held: [CGEvent]?
+    /// Ends a paste that never reports back, so the keyboard always comes back
+    private var limit: Timer?
+    /// Whether Flare is off on this website is not known yet
+    private var isChecking = false
     private var tap: CFMachPort?
     private var loop: CFRunLoop?
 
@@ -32,11 +39,14 @@ final class Typing {
         self.search = search
     }
 
+    /// Safe to repeat, for example after Accessibility was off for a while
     func start() {
-        guard loop == nil else { return }
+        guard loop == nil else { return perform { $0.listen() } }
         let isReady = DispatchSemaphore(value: 0)
         let thread = Thread { [self] in
             loop = CFRunLoopGetCurrent()
+            // keeps the thread alive while there is nothing to listen to
+            RunLoop.current.add(Port(), forMode: .common)
             listen()
             isReady.signal()
             CFRunLoopRun()
@@ -56,11 +66,19 @@ final class Typing {
 
     func reset() {
         matcher.reset()
+        isChecking = false
         show([])
     }
 
+    /// The answer to onTrigger
+    func allow(_ isAllowed: Bool) {
+        guard isAllowed else { return reset() }
+        isChecking = false
+        search(for: matcher.query)
+    }
+
     func insert(_ item: Item, post: (CGEvent) -> Void = { $0.post(tap: .cgSessionEventTap) }) {
-        insert(item, replacing: matcher.typedLength, post: post)
+        insert(item, replacing: matcher.typed, post: post)
     }
 
     /// Returns whether the key goes on to the front app
@@ -101,31 +119,42 @@ final class Typing {
             matcher.reset()
         default:
             for character in event.characters {
-                let length = matcher.typedLength
-                if let shortcode = matcher.type(character), let item = search.item(named: shortcode) {
-                    insert(item, replacing: length, post: post)
+                let typed = matcher.typed
+                if let shortcode = matcher.type(character), !isChecking, let item = search.item(named: shortcode) {
+                    insert(item, replacing: typed, post: post)
                     return false
                 }
-                if matcher.isOpening { DispatchQueue.main.async { [onTrigger] in onTrigger?() } }
+                if matcher.isOpening, !preferences.disabledWebsites.isEmpty {
+                    isChecking = true
+                    DispatchQueue.main.async { [onTrigger] in onTrigger?() }
+                }
             }
         }
-        show(matcher.query.map {
-            search.matches($0, relatedWords: preferences.relatedWords, skippedLetters: preferences.skippedLetters, limit: 8)
-        } ?? [])
+        search(for: matcher.query)
         return true
     }
 
-    private func insert(_ item: Item, replacing length: Int, post: (CGEvent) -> Void) {
-        let text = item.kind == .text ? Snippet.expand(item.content) : item.toned(preferences.skinTone)
+    private func search(for query: String?) {
+        guard !isChecking, let query else { return show([]) }
+        show(search.matches(query, relatedWords: preferences.relatedWords, skippedLetters: preferences.skippedLetters, limit: 8))
+    }
+
+    private func insert(_ item: Item, replacing typed: String, post: (CGEvent) -> Void) {
+        let text = item.text(tone: preferences.skinTone)
         // a typed new line would send the message in chat apps
         let isPasted = item.kind == .image || text.contains(where: \.isNewline)
-        Inserter.replace(length, with: isPasted ? "" : text, post: post)
+        // replacing a selection is one step, deleting shows every letter go in slower apps
+        if !select(typed) { Inserter.delete(typed.count, post: post) }
+        if !isPasted { Inserter.type(text, post: post) }
         search.recordUse(of: item.id)
         reset()
-        if isPasted { held = [] }
+        guard isPasted else { return DispatchQueue.main.async { [onInsert] in onInsert?(item, text) } }
+        held = []
+        let limit = Timer(timeInterval: 3, repeats: false) { [weak self] _ in self?.release() }
+        RunLoop.current.add(limit, forMode: .common)
+        self.limit = limit
         DispatchQueue.main.async { [self] in
-            if isPasted { onPaste?(item, text) { self.perform { $0.release() } } }
-            onInsert?(item, text)
+            onPaste?(item, text) { self.perform { if $0.limit === limit { $0.release() } } }
         }
     }
 
@@ -133,6 +162,8 @@ final class Typing {
     private func release(post: (CGEvent) -> Void = { $0.post(tap: .cgSessionEventTap) }) {
         let events = held ?? []
         held = nil
+        limit?.invalidate()
+        limit = nil
         for event in events where handle(event, post: post) {
             event.setIntegerValueField(.eventSourceUserData, value: Inserter.mark)
             post(event)
@@ -159,6 +190,7 @@ final class Typing {
     }
 
     private func listen() {
+        if let tap, CFMachPortIsValid(tap) { return CGEvent.tapEnable(tap: tap, enable: true) }
         let callback: CGEventTapCallBack = { proxy, type, event, context in
             let typing = Unmanaged<Typing>.fromOpaque(context!).takeUnretainedValue()
             if type == .keyDown {

@@ -32,13 +32,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         connect()
         updates.start()
         startTyping()
-        if focus == nil || RocketImport.isAvailable && !settings.current.hasOfferedRocket { showWelcome() }
+        // access was turned on or off, readable a moment later
+        DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.startTyping() }
+        }
+        if !AXIsProcessTrusted() || offersRocket { showWelcome() }
     }
+
+    private var offersRocket: Bool { RocketImport.isAvailable && !settings.current.hasOfferedRocket }
 
     /// Opening Flare again is the way back in when its menu bar icon is hidden
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         startTyping()
-        if focus == nil { showWelcome() } else { showPreferences() }
+        if AXIsProcessTrusted() { showPreferences() } else { showWelcome() }
         return false
     }
 
@@ -49,16 +55,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.onChange = { [weak self] old in self?.apply(replacing: old) }
         typing.onMatches = { [popup] matches, selected in popup.show(matches, selected: selected) }
         typing.onTrigger = { [settings, typing] in
-            if Focus.isOn(settings.current.disabledWebsites) { typing.perform { $0.reset() } }
+            let isAllowed = !Focus.isOn(settings.current.disabledWebsites)
+            typing.perform { $0.allow(isAllowed) }
         }
-        typing.onInsert = { [library, settings] item, text in
+        typing.select = Focus.select
+        let recordUse = { [library] (item: Item) in
             // an alert here would interrupt typing
             do { try library.recordUse(of: item.id) } catch { NSLog("Could not save use counts: %@", error.localizedDescription) }
+        }
+        typing.onInsert = { [settings] item, text in
+            recordUse(item)
             if settings.current.copiesToClipboard, let contents = item.clipboardContents(as: text) { Clipboard.copy(contents) }
         }
-        typing.onPaste = { item, text, done in
+        typing.onPaste = { [settings] item, text, done in
             guard let contents = item.clipboardContents(as: text) else { return done() }
-            Clipboard.lend(contents, press: { Inserter.paste() }, onDone: done)
+            recordUse(item)
+            guard settings.current.copiesToClipboard else { return Clipboard.lend(contents, press: { Inserter.paste() }, onDone: done) }
+            Clipboard.copy(contents)
+            Inserter.paste()
+            done()
         }
         typing.onBrowse = { [weak self] query in self?.showBrowser(searching: query) }
         apply()
@@ -77,8 +92,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Does nothing until Accessibility is on
     private func startTyping() {
-        guard focus == nil, AXIsProcessTrusted() else { return }
+        guard AXIsProcessTrusted() else { return }
         typing.start()
+        guard focus == nil else { return }
         focus = Focus(disabledApps: settings.current.disabledApps) { [typing] isAllowed in
             typing.perform {
                 $0.reset()
@@ -131,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showWelcome() {
         windows.close("Welcome")
-        let step: WelcomeView.Step = focus == nil ? .access : RocketImport.isAvailable && !settings.current.hasOfferedRocket ? .rocket : .ready
+        let step: WelcomeView.Step = !AXIsProcessTrusted() ? .access : offersRocket ? .rocket : .ready
         windows.show("Welcome") {
             $0.styleMask.insert(.fullSizeContentView)
             $0.titlebarAppearsTransparent = true
@@ -211,8 +227,10 @@ private extension NSMenu {
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let app = NSMenu()
+        app.addItem(withTitle: "Quit Flare", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let main = NSMenu()
-        main.addItem(NSMenuItem())
+        main.addItem(withTitle: "Flare", action: nil, keyEquivalent: "").submenu = app
         main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
         return main
     }
