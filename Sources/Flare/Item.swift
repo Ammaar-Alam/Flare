@@ -1,0 +1,30 @@
+import Foundation
+
+/// Anything Flare can insert
+struct Item: Codable, Equatable, Identifiable {
+    enum Kind: String, Codable { case emoji, symbol, text, snippet, image }
+
+    var kind: Kind
+    var category: String
+    /// The text to insert, or the file name of an image
+    var content: String
+    var name: String
+    var shortcodes: [String]
+    /// Extra words to find it by, lowercase without accents and separated by |
+    var keywords = ""
+    /// The same emoji from the lightest to the darkest skin tone, empty when it has none
+    var tones: [String] = []
+
+    var id: String { content }
+
+    /// Reads the bundled list that scripts/make-catalog.py writes
+    static func catalog(at url: URL) throws -> [Item] {
+        try String(contentsOf: url, encoding: .utf8).split(separator: "\n").compactMap { line in
+            let columns = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard columns.count == 7, let kind = Kind(rawValue: String(columns[0])) else { return nil }
+            return Item(kind: kind, category: String(columns[1]), content: String(columns[2]), name: String(columns[3]),
+                        shortcodes: columns[4].split(separator: "|").map(String.init), keywords: String(columns[5]),
+                        tones: columns[6].split(separator: "|").map(String.init))
+        }
+    }
+}
