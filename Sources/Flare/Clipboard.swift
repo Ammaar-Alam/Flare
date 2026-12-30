@@ -1,0 +1,94 @@
+import AppKit
+
+/// Pastes something that cannot be typed, then puts back what the person had copied
+@MainActor
+final class Clipboard: NSObject, NSPasteboardItemDataProvider {
+    typealias Contents = [NSPasteboard.PasteboardType: Data]
+
+    // clipboard managers skip contents marked like this
+    private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+
+    private let board: NSPasteboard
+    private let contents: Contents
+    private let onDone: () -> Void
+    private var previous: [Contents] = []
+    private var change = 0
+    private var ending: Timer?
+
+    private init(_ contents: Contents, on board: NSPasteboard, onDone: @escaping () -> Void) {
+        self.contents = contents
+        self.board = board
+        self.onDone = onDone
+    }
+
+    /// Calls press once the contents are ready, and onDone once the clipboard is back to what it was
+    static func lend(_ contents: Contents, on board: NSPasteboard = .general, press: () -> Void, onDone: @escaping () -> Void) {
+        // the pasteboard keeps the loan until it takes the contents back
+        let loan = Clipboard(contents, on: board, onDone: onDone)
+        loan.previous = (board.pasteboardItems ?? []).map { item in
+            Contents(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type, $0) } })
+        }.filter { !$0.isEmpty }
+        if loan.previous.isEmpty, board.types?.isEmpty == false {
+            // macOS did not let Flare read it, so it could not be put back
+            NSSound.beep()
+            onDone()
+            return
+        }
+        let item = NSPasteboardItem()
+        item.setDataProvider(loan, forTypes: Array(contents.keys))
+        item.setData(Data(), forType: transient)
+        board.clearContents()
+        board.writeObjects([item])
+        loan.change = board.changeCount
+        loan.end(after: 2)
+        press()
+    }
+
+    static func copy(_ contents: Contents, on board: NSPasteboard = .general) {
+        board.clearContents()
+        board.writeObjects([item(contents)])
+    }
+
+    nonisolated func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        MainActor.assumeIsolated {
+            if let data = contents[type] { item.setData(data, forType: type) }
+            // apps read several types one after another
+            end(after: 0.3)
+        }
+    }
+
+    private func end(after delay: TimeInterval) {
+        ending?.invalidate()
+        ending = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in
+            MainActor.assumeIsolated { self.giveBack() }
+        }
+    }
+
+    private func giveBack() {
+        ending = nil
+        // something copied in the meantime stays
+        if board.changeCount == change {
+            board.clearContents()
+            board.writeObjects(previous.map(Self.item))
+        }
+        onDone()
+    }
+
+    private static func item(_ contents: Contents) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        for (type, data) in contents { item.setData(data, forType: type) }
+        return item
+    }
+}
+
+extension Item {
+    /// What the clipboard holds for this item, nil when its image is missing
+    func clipboardContents(as text: String) -> Clipboard.Contents? {
+        guard kind == .image else { return [.string: Data(text.utf8)] }
+        guard let file, let data = try? Data(contentsOf: file) else { return nil }
+        var contents: Clipboard.Contents = [.fileURL: file.dataRepresentation]
+        // chat apps attach the file, text editors take the picture itself
+        if let type = try? file.resourceValues(forKeys: [.contentTypeKey]).contentType { contents[.init(type.identifier)] = data }
+        return contents
+    }
+}

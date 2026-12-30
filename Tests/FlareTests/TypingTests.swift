@@ -6,7 +6,9 @@ struct TypingTests {
     private let typing = Typing(search: Search(items: [
         Item(kind: .emoji, category: "", content: "😭", name: "", shortcodes: ["sob"]),
         Item(kind: .emoji, category: "", content: "🆘", name: "", shortcodes: ["sos"]),
-        Item(kind: .emoji, category: "", content: "🤷🏽‍♂️", name: "", shortcodes: ["man-shrugging"])
+        Item(kind: .emoji, category: "", content: "🤷🏽‍♂️", name: "", shortcodes: ["man-shrugging"]),
+        Item(kind: .emoji, category: "", content: "👋", name: "", shortcodes: ["wave"], tones: ["👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"]),
+        Item(kind: .text, category: "", content: "Best,\nSam", name: "", shortcodes: ["bye"])
     ], uses: [:]))
 
     /// Types into an empty pretend text field and returns what it ends up with
@@ -15,7 +17,7 @@ struct TypingTests {
         typing.reset()
         func deliver(_ event: CGEvent) {
             guard event.type == .keyDown else { return }
-            if event.getIntegerValueField(.keyboardEventKeycode) == 51 { field = String(field.dropLast()) } else { field += event.text }
+            if event.getIntegerValueField(.keyboardEventKeycode) == 51 { field = String(field.dropLast()) } else { field += event.characters }
         }
         func press(_ event: CGEvent) {
             if typing.handle(event, post: deliver) { deliver(event) }
@@ -47,13 +49,37 @@ struct TypingTests {
     @Test func returnInsertsTheSelection() {
         #expect(type("hi :so", then: [36]) == "hi 😭")
         #expect(type("hi :so", then: [125, 36]) == "hi 🆘")
-        #expect(type("hi :so", then: [126, 36]) == "hi 🆘")
+        #expect(type("hi :so", then: [126, 126, 36]) == "hi 🆘")
     }
 
     @Test func returnIsUntouchedWithoutMatches() {
         #expect(type("hi", then: [36]) == "hi\r")
         #expect(type(":so", then: [53, 36]) == ":so\r")
         #expect(type(":so", then: [51, 51, 36]) == ":\r")
+    }
+
+    @Test func lastRowBrowses() async {
+        await confirmation { browsed in
+            typing.onBrowse = { #expect($0 == "so"); browsed() }
+            #expect(type("hi :so", then: [126, 36]) == "hi :so")
+            await MainActor.run {}
+        }
+    }
+
+    @Test func insertsThePreferredSkinTone() {
+        typing.preferences.skinTone = 4
+        #expect(type(":wave: :sob:") == "👋🏾 😭")
+    }
+
+    @Test @MainActor func keysWaitForAPasteAndArriveInOrder() async throws {
+        var finish: (() -> Void)?
+        typing.onPaste = { finish = $2 }
+        #expect(type("a :bye:") == "a ")
+        for _ in 0..<50 where finish == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(finish != nil)
+        // released keys go to the system, so only the waiting is checked here
+        let key = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
+        #expect(!typing.handle(key, post: { _ in }))
     }
 
     @Test func pausedDoesNothing() {
@@ -64,7 +90,7 @@ struct TypingTests {
     @Test func longTextArrivesWhole() {
         var typed = ""
         let text = String(repeating: "👨‍👩‍👧‍👦🏴󠁧󠁢󠁥󠁮󠁧󠁿a", count: 5)
-        Inserter.replace(0, with: text) { if $0.type == .keyDown { typed += $0.text } }
+        Inserter.replace(0, with: text) { if $0.type == .keyDown { typed += $0.characters } }
         #expect(typed == text)
     }
 }
@@ -76,14 +102,5 @@ struct PopupTests {
     @Test func opensBelowThenAbove() {
         #expect(Popup.origin(for: size, at: CGRect(x: 100, y: 500, width: 8, height: 18), in: screen) == CGPoint(x: 100, y: 294))
         #expect(Popup.origin(for: size, at: CGRect(x: 1500, y: 40, width: 8, height: 18), in: screen) == CGPoint(x: 1252, y: 64))
-    }
-}
-
-private extension CGEvent {
-    var text: String {
-        var length = 0
-        var units = [UniChar](repeating: 0, count: 64)
-        keyboardGetUnicodeString(maxStringLength: 64, actualStringLength: &length, unicodeString: &units)
-        return String(utf16CodeUnits: units, count: length)
     }
 }

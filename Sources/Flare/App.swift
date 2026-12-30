@@ -14,83 +14,207 @@ struct FlareMain {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let settings = Settings()
+    private let windows = Windows()
+    private let updates = Updates()
     private let guide = AccessGuide()
+    private lazy var library = Library(catalog: Item.catalog(for: settings.current.language), folder: .applicationSupportDirectory.appending(path: "Flare"))
+    private lazy var typing = Typing(search: library.search)
+    private lazy var popup = Popup { [typing] item in typing.perform { $0.insert(item) } } onBrowse: { [typing] in typing.perform { $0.browse() } }
     private var statusItem: NSStatusItem!
-    private var welcomeWindow: NSWindow?
-    private var library: Library!
-    private var typing: Typing!
-    private var popup: Popup!
     private var focus: Focus?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = .menuBarMark
-        let menu = NSMenu()
-        menu.addItem(withTitle: "Quit Flare", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        statusItem.menu = menu
-        loadLibrary()
-        if AXIsProcessTrusted() { startTyping() } else { showWelcome() }
+        statusItem.menu = menu()
+        NSApp.mainMenu = .editing
+        connect()
+        updates.start()
+        startTyping()
+        if focus == nil || RocketImport.isAvailable && !settings.current.hasOfferedRocket { showWelcome() }
     }
 
-    private func loadLibrary() {
-        guard let url = Bundle.main.url(forResource: "catalog-en", withExtension: "tsv"), let catalog = try? Item.catalog(at: url) else {
-            fatalError("The emoji list is missing from the app")
-        }
-        library = Library(catalog: catalog, folder: .applicationSupportDirectory.appending(path: "Flare"))
-        typing = Typing(search: library.search)
-        popup = Popup { [typing] item in typing?.perform { $0.insert(item) } }
-        typing.onMatches = { [popup] items, selected in popup?.show(items, selected: selected) }
-        typing.onInsert = { [library] item in
-            do { try library?.recordUse(of: item.id) } catch { NSLog("Could not save use counts: %@", error.localizedDescription) }
-        }
+    /// Opening Flare again is the way back in when its menu bar icon is hidden
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        startTyping()
+        if focus == nil { showWelcome() } else { showPreferences() }
+        return false
     }
 
+    // MARK: connections
+
+    private func connect() {
+        library.onChange = { [typing] search in typing.perform { $0.search = search } }
+        settings.onChange = { [weak self] old in self?.apply(replacing: old) }
+        typing.onMatches = { [popup] matches, selected in popup.show(matches, selected: selected) }
+        typing.onTrigger = { [settings, typing] in
+            if Focus.isOn(settings.current.disabledWebsites) { typing.perform { $0.reset() } }
+        }
+        typing.onInsert = { [library, settings] item, text in
+            // an alert here would interrupt typing
+            do { try library.recordUse(of: item.id) } catch { NSLog("Could not save use counts: %@", error.localizedDescription) }
+            if settings.current.copiesToClipboard, let contents = item.clipboardContents(as: text) { Clipboard.copy(contents) }
+        }
+        typing.onPaste = { item, text, done in
+            guard let contents = item.clipboardContents(as: text) else { return done() }
+            Clipboard.lend(contents, press: { Inserter.paste() }, onDone: done)
+        }
+        typing.onBrowse = { [weak self] query in self?.showBrowser(searching: query) }
+        apply()
+    }
+
+    private func apply(replacing old: Preferences? = nil) {
+        let preferences = settings.current
+        NSApp.appearance = preferences.theme.appearance
+        statusItem.isVisible = preferences.showsMenuBarIcon
+        popup.preferences = preferences
+        updates.includesBetas = preferences.includesBetas
+        focus?.disabledApps = preferences.disabledApps
+        typing.perform { $0.preferences = preferences }
+        if let old, old.language != preferences.language { library.catalog = Item.catalog(for: preferences.language) }
+    }
+
+    /// Does nothing until Accessibility is on
     private func startTyping() {
-        guard focus == nil else { return }
+        guard focus == nil, AXIsProcessTrusted() else { return }
         typing.start()
-        focus = Focus { [typing] isAllowed in
-            typing?.perform {
+        focus = Focus(disabledApps: settings.current.disabledApps) { [typing] isAllowed in
+            typing.perform {
                 $0.reset()
                 $0.isPaused = !isAllowed
             }
         }
     }
 
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        showWelcome()
-        return false
+    // MARK: windows
+
+    private func menu() -> NSMenu {
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector, _ key: String = "", to target: AnyObject? = nil) {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = target ?? self
+        }
+        add("Browse & Search…", #selector(browse))
+        add("Stats…", #selector(showStats))
+        add("Preferences…", #selector(showPreferences), ",")
+        menu.addItem(.separator())
+        add("Check for Updates…", #selector(Updates.check), to: updates)
+        add("Help & Feedback…", #selector(openHelp))
+        menu.addItem(.separator())
+        add("Quit Flare", #selector(NSApplication.terminate(_:)), "q", to: NSApp)
+        return menu
+    }
+
+    @objc private func browse() { showBrowser(searching: "") }
+
+    @objc private func openHelp() { NSWorkspace.shared.open(URL(string: "https://github.com/Ammaar-Alam/Flare")!) }
+
+    @objc private func showStats() {
+        windows.show("Stats") { NSHostingController(rootView: StatsView(library: library, tone: settings.current.skinTone)) }
+    }
+
+    @objc private func showPreferences() {
+        windows.show("Preferences") { [settings, library] in
+            PreferencesController(settings: settings, importRocket: { settings.importRocket(into: library) })
+        }
+    }
+
+    private func showBrowser(searching query: String) {
+        // starts over, so it searches for what was just typed
+        if !query.isEmpty { windows.close("Browse") }
+        windows.show("Browse") { $0.styleMask.insert(.resizable) } content: {
+            let host = NSHostingController(rootView: BrowseView(library: library, tone: settings.current.skinTone, query: query))
+            host.sceneBridgingOptions = .toolbars
+            return host
+        }
     }
 
     private func showWelcome() {
-        if AXIsProcessTrusted() { startTyping() }
-        let view = WelcomeView(isAllowed: AXIsProcessTrusted(), allow: { [weak self] in
-            self?.guide.show { self?.showWelcome() }
-        }, finish: { [weak self] in
-            self?.welcomeWindow?.close()
-        })
-        if let host = welcomeWindow?.contentViewController as? NSHostingController<WelcomeView> {
-            host.rootView = view
-        } else {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.styleMask = [.titled, .closable, .fullSizeContentView]
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.title = "Flare"
-            window.isMovableByWindowBackground = true
-            window.isReleasedWhenClosed = false
-            window.delegate = self
-            window.center()
-            welcomeWindow = window
+        windows.close("Welcome")
+        let step: WelcomeView.Step = focus == nil ? .access : RocketImport.isAvailable && !settings.current.hasOfferedRocket ? .rocket : .ready
+        windows.show("Welcome") {
+            $0.styleMask.insert(.fullSizeContentView)
+            $0.titlebarAppearsTransparent = true
+            $0.titleVisibility = .hidden
+            $0.isMovableByWindowBackground = true
+        } content: {
+            NSHostingController(rootView: WelcomeView(step: step, preferences: settings.current, allow: { [self] in
+                guide.show { [self] in
+                    startTyping()
+                    showWelcome()
+                }
+            }, importRocket: { [settings, library] in
+                settings.importRocket(into: library)
+            }, skipRocket: { [settings] in
+                settings.current.hasOfferedRocket = true
+            }, finish: { [windows] in
+                windows.close("Welcome")
+            }))
+        } onClose: { [guide] in
+            guide.close()
         }
-        NSApp.activate()
-        welcomeWindow?.makeKeyAndOrderFront(nil)
     }
 }
 
-extension AppDelegate: NSWindowDelegate {
-    func windowWillClose(_ notification: Notification) {
-        guide.close()
-        welcomeWindow = nil
+/// Shows what went wrong instead of failing silently
+@MainActor
+func report(_ work: () throws -> Void) {
+    do { try work() } catch { NSAlert(error: error).runModal() }
+}
+
+extension Settings {
+    @MainActor
+    /// Returns how many uses came along, nil when it failed
+    func importRocket(into library: Library) -> Int? {
+        var count: Int?
+        report {
+            let rocket = try RocketImport(search: library.search)
+            try library.merge(uses: rocket.uses, shortcuts: rocket.shortcuts)
+            var imported = RocketImport.preferences(current)
+            imported.hasOfferedRocket = true
+            current = imported
+            RocketImport.quitRocket()
+            count = rocket.uses.values.reduce(0, +)
+        }
+        return count
+    }
+}
+
+extension Preferences.Theme {
+    var appearance: NSAppearance? {
+        switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+private extension Item {
+    static func catalog(for language: Preferences.Language) -> [Item] {
+        let isFrench = language == .french || language == .system && Locale.preferredLanguages.first?.hasPrefix("fr") == true
+        guard let url = Bundle.main.url(forResource: isFrench ? "catalog-fr" : "catalog-en", withExtension: "tsv"), let items = try? catalog(at: url) else {
+            fatalError("The emoji list is missing from the app")
+        }
+        return items
+    }
+}
+
+private extension NSMenu {
+    /// Never visible, but text fields and windows get their shortcuts from it
+    static var editing: NSMenu {
+        let edit = NSMenu()
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let main = NSMenu()
+        main.addItem(NSMenuItem())
+        main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+        return main
     }
 }
 

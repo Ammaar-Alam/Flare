@@ -2,7 +2,7 @@ import Foundation
 
 /// Anything Flare can insert
 struct Item: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case emoji, symbol, text, snippet, image }
+    enum Kind: String, Codable { case emoji, symbol, text, image }
 
     var kind: Kind
     var category: String
@@ -14,8 +14,17 @@ struct Item: Codable, Equatable, Identifiable {
     var keywords = ""
     /// The same emoji from the lightest to the darkest skin tone, empty when it has none
     var tones: [String] = []
+    /// Where the library keeps the image
+    var file: URL?
 
     var id: String { content }
+
+    private enum CodingKeys: CodingKey { case kind, category, content, name, shortcodes, keywords, tones }
+
+    /// 0 for no skin tone, then 1 to 5 from light to dark
+    func toned(_ tone: Int) -> String {
+        tone > 0 && tone <= tones.count ? tones[tone - 1] : content
+    }
 
     /// Reads the bundled list that scripts/make-catalog.py writes
     static func catalog(at url: URL) throws -> [Item] {

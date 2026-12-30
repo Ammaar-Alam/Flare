@@ -9,7 +9,16 @@
   Free, open source and fully local.
 </p>
 
-Flare is in early development. There is no release yet.
+Type `:sob` in any app, pick from the list at your cursor and keep typing. `:sob:` turns into 😭 right away.
+
+- Finds emoji by name, by related words such as `suspicious` for 🤨, and with missing letters
+- Puts the emoji you use most first
+- Includes symbols and emoticons, and your own text, dates and images
+- Leaves your clipboard as it was
+- Turns itself off in the apps and websites you choose
+- Imports your counts, shortcuts and settings from Rocket
+
+There is no release yet.
 
 ## Build
 
@@ -21,6 +30,10 @@ open build/Flare.app
 ```
 
 Run tests with `swift test`. See [Contributing](CONTRIBUTING.md) for more.
+
+## Credits
+
+Emoji names and related words come from [emojibase](https://github.com/milesj/emojibase), [emojilib](https://github.com/muan/emojilib) and [gemoji](https://github.com/github/gemoji). Updates use [Sparkle](https://sparkle-project.org).
 
 ## License
 

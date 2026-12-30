@@ -1,14 +1,22 @@
 import Foundation
 
 /// Every item, the person's own additions and how often each one is used
+@MainActor @Observable
 final class Library {
-    private(set) var search: Search
-    /// Times each item was inserted, by item id
-    private(set) var uses: [String: Int]
-    /// The person's own shortcuts for built-in items, by item id
-    private(set) var shortcuts: [String: [String]]
+    /// The category of everything the person added
+    static let own = "Yours"
 
-    private let catalog: [Item]
+    private(set) var search = Search(items: [], uses: [:])
+    /// Times each item was inserted, by item id
+    private(set) var uses: [Item.ID: Int]
+    /// The person's own shortcuts for any item, by item id
+    private(set) var shortcuts: [Item.ID: [String]]
+    private var additions: [Item]
+
+    /// The bundled items
+    var catalog: [Item] { didSet { rebuild() } }
+    /// Called when items or shortcuts change, not when an item is used
+    @ObservationIgnored var onChange: ((Search) -> Void)?
     private let folder: URL
 
     init(catalog: [Item], folder: URL) {
@@ -16,7 +24,7 @@ final class Library {
         self.folder = folder
         uses = Self.read([String: Int].self, "usage.json", in: folder) ?? [:]
         shortcuts = Self.read([String: [String]].self, "shortcuts.json", in: folder) ?? [:]
-        search = Search(items: [], uses: [:])
+        additions = Self.read([Item].self, "items.json", in: folder) ?? []
         rebuild()
     }
 
@@ -27,30 +35,98 @@ final class Library {
     }
 
     /// Brings in counts and shortcuts from another app, safe to repeat because the larger count wins
-    func merge(uses: [String: Int], shortcuts: [String: [String]]) throws {
+    func merge(uses: [Item.ID: Int], shortcuts: [Item.ID: [String]]) throws {
         self.uses.merge(uses, uniquingKeysWith: max)
         for (id, codes) in shortcuts {
             let known = self.shortcuts[id] ?? []
             self.shortcuts[id] = known + codes.filter { !known.contains($0) }
         }
-        rebuild()
         try write(self.uses, "usage.json")
-        try write(self.shortcuts, "shortcuts.json")
+        try save()
+    }
+
+    // MARK: the person's own items
+
+    /// Text that is already an item only gets the shortcut
+    func add(text: String, shortcut: String) throws {
+        if !search.items.contains(where: { $0.id == text }) {
+            additions.append(Item(kind: .text, category: Self.own, content: text, name: "", shortcodes: []))
+        }
+        try addShortcut(shortcut, to: text)
+    }
+
+    /// Copies the file, so moving the original does not matter. The file name becomes the shortcut
+    func add(image original: URL) throws {
+        let shortcut = Self.shortcode(from: original.deletingPathExtension().lastPathComponent)
+        let name = "\(UUID().uuidString).\(original.pathExtension.lowercased())"
+        try FileManager.default.createDirectory(at: images, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: original, to: images.appending(path: name))
+        additions.append(Item(kind: .image, category: Self.own, content: name, name: original.deletingPathExtension().lastPathComponent, shortcodes: []))
+        try addShortcut(shortcut, to: name)
+    }
+
+    /// Keeps the shortcuts and the count
+    func change(_ item: Item, to text: String) throws {
+        guard let index = additions.firstIndex(where: { $0.id == item.id }), !text.isEmpty, !search.items.contains(where: { $0.id == text }) else { return }
+        additions[index].content = text
+        shortcuts[text] = shortcuts.removeValue(forKey: item.id)
+        uses[text] = uses.removeValue(forKey: item.id)
+        try write(uses, "usage.json")
+        try save()
+    }
+
+    func remove(_ item: Item) throws {
+        additions.removeAll { $0.id == item.id }
+        shortcuts[item.id] = nil
+        uses[item.id] = nil
+        try write(uses, "usage.json")
+        try save()
+        if let file = item.file { try FileManager.default.trashItem(at: file, resultingItemURL: nil) }
+    }
+
+    /// A shortcut belongs to one item, the newest one
+    func addShortcut(_ text: String, to id: Item.ID) throws {
+        let shortcut = Self.shortcode(from: text)
+        guard !shortcut.isEmpty else { return }
+        shortcuts = shortcuts.mapValues { $0.filter { $0 != shortcut } }.filter { !$0.value.isEmpty }
+        shortcuts[id, default: []].append(shortcut)
+        try save()
+    }
+
+    func removeShortcut(_ shortcut: String, from id: Item.ID) throws {
+        shortcuts[id]?.removeAll { $0 == shortcut }
+        if shortcuts[id]?.isEmpty == true { shortcuts[id] = nil }
+        try save()
+    }
+
+    /// Only what can be typed between two triggers
+    nonisolated static func shortcode(from text: String) -> String {
+        text.lowercased().split { !($0.isLetter || $0.isNumber || "+-_".contains($0)) }.joined(separator: "-")
     }
 
     private func rebuild() {
         // a shortcut the person chose belongs to that item alone
         let taken = Set(shortcuts.values.joined())
-        let items = catalog.map { item in
-            guard !taken.isEmpty else { return item }
+        let items = (additions + catalog).map { item in
+            guard !taken.isEmpty || item.kind == .image else { return item }
             var item = item
             item.shortcodes = (shortcuts[item.id] ?? []) + item.shortcodes.filter { !taken.contains($0) }
+            if item.kind == .image { item.file = images.appending(path: item.content) }
             return item
         }
         search = Search(items: items, uses: uses)
+        onChange?(search)
     }
 
     // MARK: files
+
+    private var images: URL { folder.appending(path: "Images") }
+
+    private func save() throws {
+        rebuild()
+        try write(additions, "items.json")
+        try write(shortcuts, "shortcuts.json")
+    }
 
     private static func read<Value: Decodable>(_ type: Value.Type, _ name: String, in folder: URL) -> Value? {
         let url = folder.appending(path: name)

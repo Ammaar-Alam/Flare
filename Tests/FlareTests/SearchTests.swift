@@ -6,8 +6,8 @@ private let resources = URL(filePath: #filePath).deletingLastPathComponent().app
 private let english = try! Item.catalog(at: resources.appending(path: "catalog-en.tsv"))
 
 struct SearchTests {
-    private func find(_ query: String, fuzzy: Bool = false, uses: [String: Int] = [:]) -> [String] {
-        Search(items: english, uses: uses).matches(query, fuzzy: fuzzy, limit: 8).map(\.content)
+    private func find(_ query: String, skippedLetters: Bool = false, uses: [String: Int] = [:]) -> [String] {
+        Search(items: english, uses: uses).matches(query, skippedLetters: skippedLetters, limit: 8).map(\.item.content)
     }
 
     @Test func findsWordsByTheirStart() {
@@ -21,10 +21,20 @@ struct SearchTests {
         #expect(find("rolling_ey").first == "🙄")
     }
 
-    @Test func shortcodesComeBeforeKeywords() {
-        let found = find("sad", uses: ["😭": 5000])
-        #expect(found.contains("😭"))
-        #expect(found.first != "😭")
+    @Test(arguments: [("suspicious", "🤨"), ("nervous", "😅"), ("sick", "😷"), ("mindblown", "🤯")])
+    func findsRelatedWords(word: String, content: String) {
+        #expect(find(word).first == content)
+        #expect(Search(items: english, uses: [:]).matches(word, relatedWords: false, limit: 8).allSatisfy { $0.item.content != content })
+    }
+
+    @Test func showsWhatWasTyped() {
+        let search = Search(items: english, uses: [:])
+        #expect(search.matches("suspicious", limit: 1).first?.word == "suspicious")
+        #expect(search.matches("loudly", limit: 1).first?.shortcode == "loudly_crying_face")
+    }
+
+    @Test func exactShortcodeBeatsTheMostUsed() {
+        #expect(find("cry", uses: ["😭": 5000]).prefix(2) == ["😢", "😭"])
     }
 
     @Test func mostUsedComesFirst() {
@@ -32,15 +42,18 @@ struct SearchTests {
         #expect(find("ro", uses: ["🚀": 1]).first == "🚀")
     }
 
-    @Test func fuzzyFindsSkippedLetters() {
-        #expect(find("rckt", fuzzy: true).contains("🚀"))
+    @Test func missingLettersCountOnlyWithoutOtherMatches() {
+        #expect(find("rckt", skippedLetters: true).contains("🚀"))
+        #expect(find("suspicous", skippedLetters: true).first == "🤨")
         #expect(find("rckt").isEmpty)
+        #expect(find("rock", skippedLetters: true) == find("rock"))
+        #expect(find("qzx", skippedLetters: true).isEmpty)
     }
 
     @Test func emojiComeBeforeSymbols() {
         // both kinds have shortcodes with this word
-        let found = Search(items: english, uses: [:]).matches("arrow", fuzzy: false, limit: 500)
-        let kinds = found.filter { $0.shortcodes.contains { $0.contains("arrow") } }.map(\.kind)
+        let found = Search(items: english, uses: [:]).matches("arrow", limit: 500)
+        let kinds = found.map(\.item.kind)
         #expect(kinds.contains(.symbol))
         #expect(kinds.firstIndex(of: .symbol)! > kinds.lastIndex(of: .emoji)!)
     }
@@ -56,7 +69,7 @@ struct SearchTests {
 
     @Test func accentsDoNotMatter() throws {
         let french = try Item.catalog(at: resources.appending(path: "catalog-fr.tsv"))
-        #expect(Search(items: french, uses: [:]).matches("fusée", fuzzy: false, limit: 3).first?.content == "🚀")
+        #expect(Search(items: french, uses: [:]).matches("fusée", limit: 3).first?.item.content == "🚀")
     }
 
     @Test func everyEmojiHasAShortcodeAndNoneOrFiveTones() {
@@ -67,6 +80,7 @@ struct SearchTests {
     }
 }
 
+@MainActor
 struct LibraryTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "FlareTests-\(UUID().uuidString)")
 
@@ -75,7 +89,7 @@ struct LibraryTests {
         try Library(catalog: english, folder: folder).recordUse(of: "😭")
         let library = Library(catalog: english, folder: folder)
         #expect(library.uses == ["😭": 1])
-        #expect(library.search.matches("so", fuzzy: false, limit: 1).first?.content == "😭")
+        #expect(library.search.matches("so", limit: 1).first?.item.content == "😭")
     }
 
     @Test func mergingTwiceChangesNothing() throws {
@@ -93,6 +107,40 @@ struct LibraryTests {
         let library = Library(catalog: english, folder: folder)
         try library.merge(uses: [:], shortcuts: ["🚀": ["sob"]])
         #expect(library.search.item(named: "sob")?.content == "🚀")
+    }
+
+    @Test func ownTextKeepsItsShortcutAndCountWhenChanged() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = Library(catalog: english, folder: folder)
+        try library.add(text: "hello", shortcut: ":My Greeting:")
+        try library.recordUse(of: "hello")
+        try library.change(library.search.item(named: "my-greeting")!, to: "hello there")
+        let saved = Library(catalog: english, folder: folder)
+        #expect(saved.search.item(named: "my-greeting")?.content == "hello there")
+        #expect(saved.uses == ["hello there": 1])
+        try saved.remove(saved.search.item(named: "my-greeting")!)
+        #expect(saved.search.item(named: "my-greeting") == nil)
+    }
+
+    @Test func addingAnEmojiOnlyAddsTheShortcut() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = Library(catalog: english, folder: folder)
+        try library.add(text: "🚀", shortcut: "ship")
+        #expect(library.search.items.count == english.count)
+        #expect(library.search.item(named: "ship")?.content == "🚀")
+        try library.removeShortcut("ship", from: "🚀")
+        #expect(library.search.item(named: "ship")?.content == "🚢")
+    }
+
+    @Test func imagesAreCopied() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let original = folder.appending(path: "Party Parrot.gif")
+        try Data("gif".utf8).write(to: original)
+        try Library(catalog: english, folder: folder).add(image: original)
+        try FileManager.default.removeItem(at: original)
+        let item = try #require(Library(catalog: english, folder: folder).search.item(named: "party-parrot"))
+        #expect(try Data(contentsOf: #require(item.file)) == Data("gif".utf8))
     }
 
     @Test func damagedFileIsKept() throws {

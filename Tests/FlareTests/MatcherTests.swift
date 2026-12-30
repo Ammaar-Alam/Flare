@@ -64,6 +64,15 @@ struct MatcherTests {
         #expect(matcher.type(":") == "sob")
     }
 
+    @Test func popupLengthDecidesWhenItOpens() {
+        var matcher = Matcher(popupLength: 1)
+        _ = type(":s", into: &matcher)
+        #expect(matcher.query == "s")
+        matcher = Matcher(popupLength: 3)
+        _ = type(":so", into: &matcher)
+        #expect(matcher.query == nil)
+    }
+
     @Test func customTrigger() {
         var matcher = Matcher(trigger: "+")
         #expect(type("+sob+", into: &matcher) == "sob")

@@ -1,6 +1,14 @@
 import Foundation
 
-/// Finds items by shortcode and keyword
+/// An item and the name to show for what was typed
+struct Match: Equatable {
+    let item: Item
+    let shortcode: String
+    /// The related word that was typed, nil when the shortcode has it
+    var word: String?
+}
+
+/// Finds items by shortcode and related words
 struct Search {
     let items: [Item]
     private var uses: [Int]
@@ -17,20 +25,46 @@ struct Search {
         keywords = items.map { Self.block($0.keywords.split(separator: "|")) }
     }
 
-    func matches(_ query: String, fuzzy: Bool, limit: Int) -> [Item] {
+    /// Letters may be skipped only when nothing else matches
+    func matches(_ query: String, relatedWords: Bool = true, skippedLetters: Bool = true, limit: Int) -> [Match] {
         let query = Self.fold(query[...])
         guard !query.isEmpty else { return [] }
         let word = [Self.space] + query
-        let ranked = items.indices.compactMap { index -> (step: Int, index: Int)? in
-            if Self.contains(shortcodes[index], word) { return (0, index) }
-            if Self.contains(keywords[index], word) { return (1, index) }
-            if fuzzy, Self.resembles(shortcodes[index], query) { return (2, index) }
-            return nil
+        let whole = [Self.newline] + word + [Self.newline]
+        var found = ranked { index in
+            if Self.contains(shortcodes[index], whole) { return .exact }
+            if Self.contains(shortcodes[index], word) { return .shortcode }
+            guard relatedWords, Self.contains(keywords[index], word) else { return nil }
+            return Self.contains(keywords[index], whole) ? .word : .partOfWord
         }
-        return ranked
-            .sorted { ($0.step, -uses[$0.index], $0.index) < ($1.step, -uses[$1.index], $1.index) }
-            .prefix(limit)
-            .map { items[$0.index] }
+        if found.isEmpty, skippedLetters, query.count > 2 {
+            found = ranked { index in
+                Self.resembles(shortcodes[index], query) ? .shortcode : relatedWords && Self.resembles(keywords[index], query) ? .partOfWord : nil
+            }
+        }
+        return found.prefix(limit).map { match(items[$0], word) }
+    }
+
+    private enum Fit { case exact, shortcode, word, partOfWord }
+
+    private func ranked(_ fit: (Int) -> Fit?) -> [Int] {
+        items.indices
+            .compactMap { index -> (order: (Int, Int, Int), index: Int)? in
+                guard let fit = fit(index) else { return nil }
+                // a finished related word is as good as a started shortcode, then use decides
+                let step = switch fit { case .exact: 0; case .shortcode, .word: 1; case .partOfWord: 2 }
+                // symbols come after everything else
+                return ((items[index].kind == .symbol ? step + 3 : step, -uses[index], fit == .shortcode ? 0 : 1), index)
+            }
+            .sorted { ($0.order.0, $0.order.1, $0.order.2, $0.index) < ($1.order.0, $1.order.1, $1.order.2, $1.index) }
+            .map(\.index)
+    }
+
+    private func match(_ item: Item, _ word: [UInt8]) -> Match {
+        func first(of phrases: [String]) -> String? { phrases.first { Self.contains(Self.block([$0[...]]), word) } }
+        if let shortcode = first(of: item.shortcodes) { return Match(item: item, shortcode: shortcode) }
+        return Match(item: item, shortcode: item.shortcodes.min { $0.count < $1.count } ?? item.name,
+                     word: first(of: item.keywords.split(separator: "|").map(String.init)))
     }
 
     func item(named shortcode: String) -> Item? {
@@ -64,15 +98,18 @@ struct Search {
         }
     }
 
-    /// One phrase has the letters in order, the first of them starting a word
+    /// One phrase has the letters in order, the first of them starting a word, with few others in between
     private static func resembles(_ block: [UInt8], _ query: [UInt8]) -> Bool {
         var next = 0
+        var skipped = 0
         var previous = newline
         for byte in block {
-            if byte == newline { next = 0 }
+            if byte == newline || skipped > 1 + query.count / 2 { (next, skipped) = (0, 0) }
             if byte == query[next], next > 0 || previous == space {
                 next += 1
                 if next == query.count { return true }
+            } else if next > 0 {
+                skipped += 1
             }
             previous = byte
         }

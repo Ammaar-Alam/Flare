@@ -4,20 +4,18 @@ import Carbon
 /// Where the person is typing, and whether Flare should act there
 @MainActor
 final class Focus: NSObject {
+    /// Bundle identifiers of the apps to stay out of
+    var disabledApps: [String] { didSet { moved() } }
     /// Called when the cursor may have moved to another place
     private let onMove: (_ isAllowed: Bool) -> Void
     private var clicks: Any?
 
-    // terminals and code editors, where colons are part of the work
-    private static let disabledApps: Set = [
-        "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty",
-        "org.alacritty", "com.github.wez.wezterm", "com.apple.dt.Xcode", "com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92",
-        "dev.zed.Zed", "com.sublimetext.4", "com.jetbrains.intellij", "com.jetbrains.pycharm", "com.jetbrains.WebStorm"
-    ]
-
-    init(onMove: @escaping (Bool) -> Void) {
+    init(disabledApps: [String], onMove: @escaping (Bool) -> Void) {
+        self.disabledApps = disabledApps
         self.onMove = onMove
         super.init()
+        // an app that hangs must not hang Flare, for this and every element below it
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.1)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(moved), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(moved), name: .init(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil)
         clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in self?.moved() }
@@ -26,7 +24,7 @@ final class Focus: NSObject {
 
     @objc private func moved() {
         let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-        onMove(!Self.disabledApps.contains(app) && !Self.isComposing)
+        onMove(!disabledApps.contains(app) && !Self.isComposing)
     }
 
     /// Input methods such as Japanese build text themselves, a plain keyboard layout does not
@@ -36,19 +34,48 @@ final class Focus: NSObject {
         return Unmanaged<CFString>.fromOpaque(type).takeUnretainedValue() != kTISTypeKeyboardLayout
     }
 
+    // MARK: website
+
+    /// Whether the page the person is typing on is one of the websites
+    static func isOn(_ websites: [String]) -> Bool {
+        guard !websites.isEmpty, let page = page() else { return false }
+        return websites.contains { covers($0, page) }
+    }
+
+    /// A domain covers its subdomains, a path covers everything under it
+    nonisolated static func covers(_ website: String, _ page: URL) -> Bool {
+        guard let entry = URL(string: website.contains("://") ? website : "https://\(website)"),
+              let domain = entry.host()?.lowercased(), let host = page.host()?.lowercased() else { return false }
+        func parts(_ url: URL) -> [Substring] { url.path().lowercased().split(separator: "/") }
+        return (host == domain || host.hasSuffix("." + domain)) && parts(page).starts(with: parts(entry))
+    }
+
+    /// The address of the page around the text cursor
+    private static func page() -> URL? {
+        var element = field()
+        // text fields sit a few dozen levels deep on some pages
+        for _ in 0..<100 {
+            guard let current = element else { return nil }
+            if copy(current, kAXRoleAttribute) as? String == "AXWebArea", let url = copy(current, kAXURLAttribute) as? URL, url.host() != nil { return url }
+            element = copy(current, kAXParentAttribute).map { $0 as! AXUIElement }
+        }
+        return nil
+    }
+
     // MARK: cursor
+
+    private static func field() -> AXUIElement? {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        if let field = copy(element, kAXFocusedUIElementAttribute) { return (field as! AXUIElement) }
+        // Electron apps share their text only after being asked
+        AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        return nil
+    }
 
     /// The text cursor in AppKit coordinates, nil when the app does not share it
     static func cursor() -> CGRect? {
-        guard let app = NSWorkspace.shared.frontmostApplication, let primary = NSScreen.screens.first else { return nil }
-        let element = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(element, 0.1)
-        guard let value = copy(element, kAXFocusedUIElementAttribute) else {
-            // Electron apps share their text only after being asked
-            AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-            return nil
-        }
-        let field = value as! AXUIElement
+        guard let field = field(), let primary = NSScreen.screens.first else { return nil }
         guard let frame = selection(in: field) ?? markers(in: field) else { return nil }
         // Accessibility counts down from the top of the primary screen, AppKit up from its bottom
         return CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)

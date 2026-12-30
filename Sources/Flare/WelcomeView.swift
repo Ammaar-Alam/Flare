@@ -5,15 +5,18 @@ extension Color {
 }
 
 struct WelcomeView: View {
-    let isAllowed: Bool
-    let allow: () -> Void
-    let finish: () -> Void
+    enum Step { case access, rocket, ready }
 
-    private static var reason: String {
-        // System Settings renamed the list in macOS 27
-        let name = if #available(macOS 27, *) { "Accessibility access (Device Control and Data Access)" } else { "Accessibility access" }
-        return "Flare only needs \(name), to turn the names you type into emoji. What you type stays on your Mac."
-    }
+    @State var step: Step
+    let preferences: Preferences
+    let allow: () -> Void
+    /// Returns how many uses came along, nil when it failed
+    let importRocket: () -> Int?
+    let skipRocket: () -> Void
+    let finish: () -> Void
+    @State private var imported: Int?
+    @State private var attempt = ""
+    @FocusState private var isTrying: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -21,25 +24,22 @@ struct WelcomeView: View {
                 .resizable()
                 .frame(width: 56, height: 56)
                 .accessibilityHidden(true)
-            TypingDemo()
-                .padding(.top, 32)
+            Group {
+                if step == .ready { trial } else { TypingDemo() }
+            }
+            .padding(.top, 32)
             Spacer()
-            Text(isAllowed ? "You’re all set" : "Meet Flare")
+            Text(title)
                 .font(.system(size: 15, weight: .semibold))
-            Text(isAllowed
-                ? "Flare is in your menu bar."
-                : Self.reason)
+            Text(detail)
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 340, alignment: .leading)
                 .padding(.top, 4)
-            Button(isAllowed ? "Done" : "Allow Access", action: isAllowed ? finish : allow)
-                .buttonStyle(.glassProminent)
+            buttons
                 .controlSize(.large)
-                .tint(.flare)
-                .keyboardShortcut(.defaultAction)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.top, 20)
         }
@@ -48,7 +48,70 @@ struct WelcomeView: View {
         .frame(width: 440, height: 380)
         .background(Color(nsColor: .windowBackgroundColor))
         .ignoresSafeArea()
-        .animation(.easeOut(duration: 0.25), value: isAllowed)
+        .animation(.easeOut(duration: 0.25), value: step)
+    }
+
+    private var trial: some View {
+        TextField("Type \(shortcode)", text: $attempt)
+            .textFieldStyle(.plain)
+            .font(.system(size: 28, weight: .medium))
+            .frame(height: 36)
+            .focused($isTrying)
+            .onAppear { isTrying = true }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        switch step {
+        case .access:
+            primary("Allow Access", action: allow)
+        case .rocket:
+            HStack {
+                Button("Skip") {
+                    skipRocket()
+                    step = .ready
+                }
+                primary("Import") {
+                    imported = importRocket()
+                    if imported != nil { step = .ready }
+                }
+            }
+        case .ready:
+            primary("Done", action: finish)
+        }
+    }
+
+    private func primary(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action).buttonStyle(.glassProminent).tint(.flare).keyboardShortcut(.defaultAction)
+    }
+
+    // MARK: text
+
+    private var shortcode: String {
+        let trigger = preferences.trigger
+        return (preferences.isDoubleTrigger ? trigger + trigger : trigger) + "wave" + trigger
+    }
+
+    private var title: String {
+        switch step {
+        case .access: "Meet Flare"
+        case .rocket: "Coming from Rocket?"
+        case .ready: attempt.contains { !$0.isASCII } ? "You’re all set" : "Try it"
+        }
+    }
+
+    private var detail: String {
+        switch step {
+        case .access:
+            // System Settings renamed the list in macOS 27
+            let name = if #available(macOS 27, *) { "Accessibility access (Device Control and Data Access)" } else { "Accessibility access" }
+            return "Flare only needs \(name), to turn the names you type into emoji. What you type stays on your Mac."
+        case .rocket:
+            return "Bring your emoji counts, shortcuts and settings. Rocket quits afterwards, because both apps answer the same keys."
+        case .ready:
+            guard let imported else { return "It works like this in every app. Flare is in your menu bar." }
+            let note = RocketImport.opensAtLogin ? " Rocket still opens when you log in, so move it to the Trash once you no longer need it." : ""
+            return "\(imported.formatted()) uses came along, and your favorites are first in the list.\(note)"
+        }
     }
 }
 
