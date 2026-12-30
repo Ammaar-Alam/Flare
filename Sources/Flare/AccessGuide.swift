@@ -10,11 +10,6 @@ final class AccessGuide {
 
     private static let settings = "com.apple.systempreferences"
 
-    /// What System Settings calls the Accessibility permission
-    static var permission: String {
-        if #available(macOS 27, *) { "Device Control and Data Access" } else { "Accessibility" }
-    }
-
     func show(onGranted: @escaping () -> Void) {
         self.onGranted = onGranted
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
@@ -83,7 +78,7 @@ struct AccessGuideView: View {
             AppIconDragSource().frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Drag Flare into the list above").font(.system(size: 13, weight: .semibold))
-                Text("It needs \(AccessGuide.permission) to turn the names you type into emoji.")
+                Text("Flare only needs Accessibility access, to turn the names you type into emoji.")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -9,6 +9,13 @@ struct WelcomeView: View {
     let allow: () -> Void
     let finish: () -> Void
 
+    private static var reason: String {
+        let reason = "Flare only needs Accessibility access, to turn the names you type into emoji. What you type stays on your Mac."
+        // System Settings renamed the list in macOS 27
+        guard #available(macOS 27, *) else { return reason }
+        return reason + " macOS lists it as Device Control and Data Access."
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Image(nsImage: NSApp.applicationIconImage)
@@ -22,7 +29,7 @@ struct WelcomeView: View {
                 .font(.system(size: 15, weight: .semibold))
             Text(isAllowed
                 ? "Flare is in your menu bar."
-                : "To notice an emoji name and swap in the emoji, Flare needs \(AccessGuide.permission). What you type stays on your Mac.")
+                : Self.reason)
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .lineSpacing(2)
