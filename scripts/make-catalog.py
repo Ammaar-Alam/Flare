@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes Resources/catalog-<language>.tsv from emojibase-data, Unicode names and assets/emoticons.tsv.
+"""Writes Resources/catalog-<language>.tsv from emojibase-data, emojilib, gemoji, Unicode names and assets/emoticons.tsv.
 
 Columns: kind, category, content, name, shortcodes, keywords, skin tones. Lists are separated by |.
 """
@@ -9,6 +9,9 @@ import urllib.request
 from pathlib import Path
 
 EMOJIBASE = "https://cdn.jsdelivr.net/npm/emojibase-data@18.0.0"
+# related words such as suspicious for a raised eyebrow, English only
+EMOJILIB = "https://cdn.jsdelivr.net/npm/emojilib@4.0.3/dist/emoji-en-US.json"
+GEMOJI = "https://raw.githubusercontent.com/github/gemoji/v4.1.0/db/emoji.json"
 # the newest emoji macOS 26.0 can draw
 EMOJI_VERSION = 16
 CATEGORIES = ["Smileys", "People", None, "Animals & Nature", "Food & Drink", "Travel & Places", "Activities", "Objects", "Symbols", "Flags"]
@@ -33,9 +36,25 @@ ALIASES = {"⌘": ["command", "cmd"], "⌥": ["option", "alt"], "⇧": ["shift"]
            "•": ["bullet"], "…": ["ellipsis"], "°": ["degree"], "×": ["times"], "≠": ["not-equal"], "≈": ["approximately"], "√": ["sqrt"]}
 
 
-def fetch(path):
-    with urllib.request.urlopen(f"{EMOJIBASE}/{path}.json") as response:
+def fetch(url):
+    with urllib.request.urlopen(url) as response:
         return json.load(response)
+
+
+def emojibase(path):
+    return fetch(f"{EMOJIBASE}/{path}.json")
+
+
+def bare(emoji):
+    """Without the invisible character that some sources leave out"""
+    return emoji.replace("\ufe0f", "")
+
+
+def related_words():
+    words = {bare(emoji): list(found) for emoji, found in fetch(EMOJILIB).items()}
+    for entry in fetch(GEMOJI):
+        words.setdefault(bare(entry["emoji"]), []).extend(entry["tags"])
+    return words
 
 
 def codes(value):
@@ -48,8 +67,9 @@ def fold(text):
 
 
 def emoji(language):
-    sources = [fetch(path) for path in SHORTCODES[language]]
-    for entry in sorted(fetch(f"{language}/data"), key=lambda e: e.get("order", 9999)):
+    sources = [emojibase(path) for path in SHORTCODES[language]]
+    related = related_words() if language == "en" else {}
+    for entry in sorted(emojibase(f"{language}/data"), key=lambda e: e.get("order", 9999)):
         category = CATEGORIES[entry["group"]] if "group" in entry else None
         if category is None or entry["version"] > EMOJI_VERSION:
             continue
@@ -60,7 +80,8 @@ def emoji(language):
                 shortcodes.setdefault(code.replace("_", "-"), code)
         # five tones, two-person emoji also list mixed pairs that the preference cannot express
         tones = [skin["emoji"] for skin in entry.get("skins", []) if isinstance(skin["tone"], int)]
-        yield "emoji", category, entry["emoji"], entry["label"], shortcodes.values(), map(fold, entry.get("tags", [])), tones
+        words = [fold(word).replace("_", " ") for word in entry.get("tags", []) + related.get(bare(entry["emoji"]), [])]
+        yield "emoji", category, entry["emoji"], entry["label"], shortcodes.values(), dict.fromkeys(words), tones
 
 
 def symbols(taken):
@@ -84,7 +105,7 @@ def main():
     root = Path(__file__).resolve().parent.parent
     for language in SHORTCODES:
         rows = list(emoji(language))
-        taken = {row[2].replace("\ufe0f", "") for row in rows}
+        taken = {bare(row[2]) for row in rows}
         rows += [*emoticons(root), *symbols(taken)]
         lines = ["\t".join([*row[:4], *("|".join(column) for column in row[4:])]) for row in rows]
         path = root / f"Resources/catalog-{language}.tsv"
