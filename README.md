@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/flare-icon.svg" alt="Flare" width="140">
+  <img src="assets/flare-icon.png" alt="Flare" width="140">
 </p>
 
 <h1 align="center">Flare</h1>
