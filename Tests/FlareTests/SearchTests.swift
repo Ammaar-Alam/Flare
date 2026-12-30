@@ -102,6 +102,15 @@ struct LibraryTests {
         #expect(library.search.item(named: "vomit")?.content == "🤮")
     }
 
+    @Test func mergingLeavesAMovedShortcutWhereItIs() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = Library(catalog: english, folder: folder)
+        try library.merge(uses: [:], shortcuts: ["😭": ["zed"]])
+        try library.addShortcut("zed", to: "🚀")
+        try library.merge(uses: [:], shortcuts: ["😭": ["zed"]])
+        #expect(library.shortcuts.filter { !$0.value.isEmpty } == ["🚀": ["zed"]])
+    }
+
     @Test func ownShortcutWinsOverBuiltIn() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let library = Library(catalog: english, folder: folder)
@@ -141,6 +150,15 @@ struct LibraryTests {
         try FileManager.default.removeItem(at: original)
         let item = try #require(Library(catalog: english, folder: folder).search.item(named: "party-parrot"))
         #expect(try Data(contentsOf: #require(item.file)) == Data("gif".utf8))
+    }
+
+    @Test func imageNamedWithoutLettersIsKept() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let original = folder.appending(path: "🔥.png")
+        try Data("png".utf8).write(to: original)
+        try Library(catalog: english, folder: folder).add(image: original)
+        #expect(Library(catalog: english, folder: folder).search.items.contains { $0.kind == .image && $0.shortcodes.contains("image") })
     }
 
     @Test func damagedFileIsKept() throws {

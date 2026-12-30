@@ -38,8 +38,9 @@ final class Library {
     func merge(uses: [Item.ID: Int], shortcuts: [Item.ID: [String]]) throws {
         self.uses.merge(uses, uniquingKeysWith: max)
         for (id, codes) in shortcuts {
-            let known = self.shortcuts[id] ?? []
-            self.shortcuts[id] = known + codes.filter { !known.contains($0) }
+            // one the person has moved to another item stays there
+            let taken = Set(self.shortcuts.values.joined())
+            self.shortcuts[id, default: []] += codes.filter { !taken.contains($0) }
         }
         try write(self.uses, "usage.json")
         try save()
@@ -62,7 +63,7 @@ final class Library {
         try FileManager.default.createDirectory(at: images, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: original, to: images.appending(path: name))
         additions.append(Item(kind: .image, category: Self.own, content: name, name: original.deletingPathExtension().lastPathComponent, shortcodes: []))
-        try addShortcut(shortcut, to: name)
+        try addShortcut(shortcut.isEmpty ? "image" : shortcut, to: name)
     }
 
     /// Keeps the shortcuts and the count
@@ -130,8 +131,8 @@ final class Library {
 
     private static func read<Value: Decodable>(_ type: Value.Type, _ name: String, in folder: URL) -> Value? {
         let url = folder.appending(path: name)
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        if let value = try? JSONDecoder().decode(type, from: data) { return value }
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        if let data = try? Data(contentsOf: url), let value = try? JSONDecoder().decode(type, from: data) { return value }
         // kept aside, so the next save does not replace something that could be repaired
         try? FileManager.default.moveItem(at: url, to: folder.appending(path: "\(UUID().uuidString)-damaged-\(name)"))
         return nil

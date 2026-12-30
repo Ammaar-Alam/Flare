@@ -32,7 +32,7 @@ struct BrowseView: View {
             }
         }
         .frame(minWidth: 780, minHeight: 480)
-        .onAppear { category = category ?? categories.first }
+        .onAppear { searched() }
         .onChange(of: category) { if category != nil { query = "" } }
         .sheet(isPresented: $isAddingText) { AddTextView(library: library) { show($0) } }
         .fileImporter(isPresented: $isAddingImages, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
@@ -78,7 +78,11 @@ struct BrowseView: View {
                     }
             }
         }
-        .onChange(of: query) { selection = query.isEmpty ? selection : items.first?.id }
+        .onChange(of: query) { searched() }
+    }
+
+    private func searched() {
+        if query.isEmpty { category = category ?? categories.first } else { (category, selection) = (nil, items.first?.id) }
     }
 
     private func move(_ direction: MoveCommandDirection, columns: Int, _ scroll: ScrollViewProxy) {
@@ -119,8 +123,7 @@ struct BrowseView: View {
     }
 
     private func copy(_ item: Item) {
-        let text = item.kind == .text ? Snippet.expand(item.content) : item.toned(tone)
-        guard let contents = item.clipboardContents(as: text) else { return }
+        guard let contents = item.clipboardContents(as: item.text(tone: tone)) else { return }
         Clipboard.copy(contents)
         copied = item.id
     }
@@ -160,6 +163,7 @@ private struct ItemDetail: View {
                             report { try library.change(item, to: text) }
                             onChange(text)
                         }
+                        .disabled(text.isEmpty || library.search.items.contains { $0.id == text })
                     }
                 } else {
                     ItemGlyph(item: item, tone: tone, size: 64).padding(.leading, -8)

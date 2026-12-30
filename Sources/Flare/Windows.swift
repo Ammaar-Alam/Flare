@@ -21,7 +21,8 @@ final class Windows: NSObject, NSWindowDelegate {
             open[title] = (window, onClose)
             window.makeKeyAndOrderFront(nil)
         }
-        NSApp.activate()
+        // a plain request can be refused while the person is in another app
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     func close(_ title: String) {
