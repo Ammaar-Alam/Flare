@@ -17,6 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let guide = AccessGuide()
     private var statusItem: NSStatusItem!
     private var welcomeWindow: NSWindow?
+    private var library: Library!
+    private var typing: Typing!
+    private var popup: Popup!
+    private var focus: Focus?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -24,7 +28,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Quit Flare", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
-        if !AXIsProcessTrusted() { showWelcome() }
+        loadLibrary()
+        if AXIsProcessTrusted() { startTyping() } else { showWelcome() }
+    }
+
+    private func loadLibrary() {
+        guard let url = Bundle.main.url(forResource: "catalog-en", withExtension: "tsv"), let catalog = try? Item.catalog(at: url) else {
+            fatalError("The emoji list is missing from the app")
+        }
+        library = Library(catalog: catalog, folder: .applicationSupportDirectory.appending(path: "Flare"))
+        typing = Typing(search: library.search)
+        popup = Popup { [typing] item in typing?.perform { $0.insert(item) } }
+        typing.onMatches = { [popup] items, selected in popup?.show(items, selected: selected) }
+        typing.onInsert = { [library] item in
+            do { try library?.recordUse(of: item.id) } catch { NSLog("Could not save use counts: %@", error.localizedDescription) }
+        }
+    }
+
+    private func startTyping() {
+        guard focus == nil else { return }
+        typing.start()
+        focus = Focus { [typing] isAllowed in
+            typing?.perform {
+                $0.reset()
+                $0.isPaused = !isAllowed
+            }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -33,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showWelcome() {
+        if AXIsProcessTrusted() { startTyping() }
         let view = WelcomeView(isAllowed: AXIsProcessTrusted(), allow: { [weak self] in
             self?.guide.show { self?.showWelcome() }
         }, finish: { [weak self] in
