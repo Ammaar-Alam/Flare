@@ -30,12 +30,12 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         // the pasteboard keeps the loan until it takes the contents back
         let loan = Clipboard(contents, on: board, onDone: onDone)
         let change = board.changeCount
-        let items = board.pasteboardItems ?? []
-        loan.previous = items.map { item in
+        let items = board.pasteboardItems
+        loan.previous = (items ?? []).map { item in
             Contents(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type, $0) } })
         }
         // all of it has to be readable, or it could not be put back
-        guard zip(items, loan.previous).allSatisfy({ $0.types.count == $1.count }), !items.isEmpty || board.types?.isEmpty != false else {
+        guard let items, zip(items, loan.previous).allSatisfy({ $0.types.count == $1.count }), !items.isEmpty || board.types?.isEmpty == true else {
             NSSound.beep()
             return onDone()
         }
@@ -44,7 +44,8 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         let item = NSPasteboardItem()
         item.setDataProvider(loan, forTypes: Array(contents.keys))
         item.setData(Data(), forType: transient)
-        board.clearContents()
+        // stays off the person's other devices
+        board.prepareForNewContents(with: .currentHostOnly)
         let isReady = board.writeObjects([item])
         loan.change = board.changeCount
         current = loan
@@ -87,7 +88,7 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         Self.current = nil
         // something copied in the meantime stays
         if board.changeCount == change {
-            board.clearContents()
+            board.prepareForNewContents(with: .currentHostOnly)
             board.writeObjects(previous.map(Self.item))
         }
         onDone()

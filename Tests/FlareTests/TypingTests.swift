@@ -105,6 +105,15 @@ struct TypingTests {
         try await Task.sleep(for: .milliseconds(50))
     }
 
+    @Test @MainActor func aFailedPasteLeavesWhatWasTyped() async throws {
+        typing.onPaste = { $0.done() }
+        #expect(type("a :bye:") == "a :bye")
+        try await Task.sleep(for: .milliseconds(100))
+        // the closing trigger that came back is text, so these letters are no shortcode
+        for character in "so" { _ = typing.handle(key(character), post: { _ in }) }
+        #expect(typing.handle(key("\r"), post: { _ in Issue.record("inserted") }))
+    }
+
     @Test func replacesASelectionInOneStep() {
         var keys = 0
         typing.preferences.disabledWebsites = []

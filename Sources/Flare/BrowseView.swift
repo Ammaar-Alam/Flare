@@ -162,7 +162,7 @@ private struct ItemDetail: View {
                     TextField("Text", text: $text, axis: .vertical).lineLimit(3...10).onAppear { text = item.content }
                     if text != item.content {
                         Button("Save") {
-                            report { try library.change(item, to: text) }
+                            save()
                             onChange(text)
                         }
                         .disabled(text.isEmpty || library.search.items.contains { $0.id == text })
@@ -199,10 +199,15 @@ private struct ItemDetail: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // a search from the popup replaces what is open
+        .onDisappear { if isOwn, item.kind == .text { save() } }
         .confirmationDialog("Delete this item?", isPresented: $isRemoving) {
             Button("Delete", role: .destructive) { report { try library.remove(item) } }
         }
     }
+
+    /// Changes nothing when the text is empty or already an item
+    private func save() { report { try library.change(item, to: text) } }
 }
 
 /// Text of any length, with the variables that can go in it

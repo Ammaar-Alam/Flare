@@ -35,10 +35,11 @@ cat > build/appcast-item.xml <<ITEM
       <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
       <sparkle:version>$build</sparkle:version>
       <sparkle:shortVersionString>$version</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>$minimum</sparkle:minimumSystemVersion>$channel
+      <sparkle:minimumSystemVersion>$minimum</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>$channel
       <link>https://github.com/Ammaar-Alam/Flare/releases/tag/$version</link>
       <enclosure url="https://github.com/Ammaar-Alam/Flare/releases/download/$version/Flare-$version.dmg" type="application/octet-stream" $signature/>
     </item>
 ITEM
 echo "$dmg"
-echo "Attach $dmg and build/appcast-item.xml to the release; publishing it updates the feed"
+echo "Attach $dmg and build/appcast-item.xml to a release tagged $version; publishing it updates the feed"

@@ -25,12 +25,16 @@ final class Windows: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Leaves a window with an open sheet alone, which may hold something unsaved
     func close(_ title: String) {
-        open[title]?.window.close()
+        guard let window = open[title]?.window, window.attachedSheet == nil else { return }
+        window.close()
     }
 
     func windowWillClose(_ notification: Notification) {
         guard let title = open.first(where: { $0.value.window === notification.object as? NSWindow })?.key else { return }
+        // closing alone does not tell its views that they disappear
+        open[title]?.window.contentViewController = nil
         open.removeValue(forKey: title)?.onClose()
     }
 }

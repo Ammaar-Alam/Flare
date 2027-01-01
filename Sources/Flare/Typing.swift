@@ -188,6 +188,8 @@ final class Typing {
     /// The shortcode stays until the clipboard is ready, and gets its closing trigger back when that fails
     private func paste(_ item: Item, _ text: String, replacing typed: String, closing: CGEvent?) {
         reset()
+        // marked, so it comes back as text and does not start a shortcode
+        closing?.setIntegerValueField(.eventSourceUserData, value: Inserter.mark)
         held = closing.map { [$0] } ?? []
         let app = destination()
         // weak, because the work holds on to it too

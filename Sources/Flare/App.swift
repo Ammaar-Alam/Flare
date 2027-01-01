@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 @main
@@ -186,6 +187,7 @@ extension Settings {
             current = imported
             RocketImport.quitRocket()
             count = rocket.uses.values.reduce(0, +)
+            if RocketImport.opensAtLogin, SMAppService.mainApp.status != .enabled { try SMAppService.mainApp.register() }
         }
         return count
     }

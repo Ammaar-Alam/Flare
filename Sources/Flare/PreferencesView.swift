@@ -60,7 +60,10 @@ struct GeneralTab: View {
                 Toggle("Include beta versions in updates", isOn: $settings.current.includesBetas)
                 if RocketImport.isAvailable {
                     LabeledContent {
-                        Button("Import") { imported = importRocket() }
+                        Button("Import") {
+                            imported = importRocket()
+                            opensAtLogin = SMAppService.mainApp.status == .enabled
+                        }
                     } label: {
                         Text("Counts and settings from Rocket")
                         if let imported { Text("\(imported.formatted()) uses imported") }

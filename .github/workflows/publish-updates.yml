@@ -40,7 +40,13 @@ jobs:
             for tag in $tags; do
               assets="$(gh release view "$tag" -R "$REPO" --json assets -q '.assets[].name')"
               if grep -qx 'appcast-item.xml' <<< "$assets"; then
-                gh release download "$tag" -R "$REPO" -p appcast-item.xml -O -
+                item="$(gh release download "$tag" -R "$REPO" -p appcast-item.xml -O -)"
+                # the entry points at the version, so a tag with another name has no download there
+                if ! grep -qF "/download/$tag/Flare-$tag.dmg\"" <<< "$item" || ! grep -qxF "Flare-$tag.dmg" <<< "$assets"; then
+                  echo "$tag does not carry Flare-$tag.dmg and a matching entry" >&2
+                  exit 1
+                fi
+                echo "$item"
                 expected=$((expected + 1))
               fi
             done
