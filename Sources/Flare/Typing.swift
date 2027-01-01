@@ -50,6 +50,8 @@ final class Typing {
     private(set) var isPasted = false
     /// Where the held keys belong
     private var target: (pid_t?, Int) = (nil, 0)
+    /// Whether that is still where the paste went, and so a website Flare may act on
+    private var isSamePlace = true
     private let moves = OSAllocatedUnfairLock(initialState: 0)
     /// Whether Flare is off on this website is not known yet
     private var isChecking = false
@@ -99,7 +101,7 @@ final class Typing {
         show([])
         // the cursor moved during a paste, so neither it nor the keys may land there.
         // after Command-V new keys still wait, or another one could paste the same
-        if isPasted { (held, target) = ([], place()) } else { resume() }
+        if isPasted { (held, target, isSamePlace) = ([], place(), false) } else { resume() }
     }
 
     private func check() {
@@ -207,7 +209,7 @@ final class Typing {
         // marked, so it comes back as text and does not start a shortcode
         closing?.setIntegerValueField(.eventSourceUserData, value: Inserter.mark)
         held = closing.map { [$0] } ?? []
-        target = place()
+        (target, isSamePlace) = (place(), true)
         // weak, because the work holds on to it too
         weak var current: DispatchWorkItem?
         // does nothing once the paste was cancelled or is over
@@ -235,9 +237,11 @@ final class Typing {
 
     /// Continues with the keys pressed during a paste
     private func release() {
-        let keys = resume()
-        guard place() == target else { return }
-        for event in keys where handle(event, isAllowed: true, post: post) {
+        let (start, isAllowed) = (target, isSamePlace)
+        for event in resume() {
+            // one of them may insert something, which can take a while
+            guard place() == start else { return }
+            guard handle(event, isAllowed: isAllowed, post: post) else { continue }
             event.setIntegerValueField(.eventSourceUserData, value: Inserter.mark)
             post(event)
             // the real one came while the key was held back

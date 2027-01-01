@@ -155,6 +155,36 @@ struct TypingTests {
         #expect(!typing.handle(key("\r"), post: { _ in Issue.record("typed into another app") }))
     }
 
+    @Test @MainActor func anAppSwitchStopsHeldKeysHalfway() async throws {
+        var app: pid_t = 1
+        var finish: (() -> Void)?
+        var released = ""
+        typing.destination = { app }
+        typing.onPaste = { $0.press(); finish = $0.done }
+        #expect(type("a :bye:") == "a :bye")
+        for _ in 0..<50 where finish == nil { try await Task.sleep(for: .milliseconds(10)) }
+        for character in " :sob:secret" { #expect(!typing.handle(key(character), post: { _ in })) }
+        typing.select = { _ in app = 2; return false }
+        typing.post = { if $0.type == .keyDown { released += $0.characters } }
+        finish?()
+        #expect(released == " :sob")
+    }
+
+    @Test @MainActor func keysAfterAClickAskAboutTheWebsite() async throws {
+        var finish: (() -> Void)?
+        var released = ""
+        typing.onPaste = { $0.press(); finish = $0.done }
+        #expect(type("a :bye:") == "a :bye")
+        for _ in 0..<50 where finish == nil { try await Task.sleep(for: .milliseconds(10)) }
+        typing.preferences.disabledWebsites = ["slack.com"]
+        typing.stopInserting()
+        typing.reset()
+        for character in " :sob:" { #expect(!typing.handle(key(character), post: { _ in })) }
+        typing.post = { if $0.type == .keyDown { released += $0.characters } }
+        finish?()
+        #expect(released == " :sob:")
+    }
+
     @Test @MainActor func keysAfterAClickWaitForTheClipboard() async throws {
         var finish: (() -> Void)?
         typing.onPaste = { $0.press(); finish = $0.done }
