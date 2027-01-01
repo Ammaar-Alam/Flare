@@ -6,6 +6,9 @@ struct Match: Equatable {
     let shortcode: String
     /// The related word that was typed, nil when the shortcode has it
     var word: String?
+
+    /// The person's own text has no name
+    var label: String { item.name.isEmpty ? shortcode : item.name }
 }
 
 /// Finds items by shortcode and related words

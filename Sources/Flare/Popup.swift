@@ -34,7 +34,7 @@ final class Popup {
         let size = preferences.popupSize.frame(rows: matches.count)
         panel.setFrame(CGRect(origin: Self.origin(for: size, at: anchor, in: screen.visibleFrame), size: size), display: true)
         panel.orderFrontRegardless()
-        speak(selected < matches.count ? matches[selected].item.name : PopupView.browse)
+        speak(selected < matches.count ? matches[selected].label : PopupView.browse)
     }
 
     /// Under the cursor, or above it when there is no room below

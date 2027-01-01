@@ -10,8 +10,8 @@ final class Typing {
     var onMatches: (([Match], Int) -> Void)?
     /// A shortcode may be starting. Asks whether Flare may act here
     var onTrigger: ((_ answer: @escaping (Bool) -> Void) -> Void)?
-    /// An item was typed as this text
-    var onInsert: ((Item, String) -> Void)?
+    /// An item was inserted, as this text unless it was pasted
+    var onInsert: ((Item, String?) -> Void)?
     /// Asks for the clipboard to hold an item that cannot be typed. Typing waits from here until done
     var onPaste: ((Item, String, _ press: @escaping () -> Void, _ done: @escaping () -> Void) -> Void)?
     /// Asks for the browser, searching for what was typed
@@ -70,8 +70,8 @@ final class Typing {
         matcher.reset()
         isChecking = false
         show([])
-        // the cursor moved during a paste, so it must not land there
-        if held != nil { release() }
+        // the cursor moved during a paste, so neither it nor the keys may land there
+        resume()
     }
 
     private func check() {
@@ -171,16 +171,19 @@ final class Typing {
     private func paste(_ item: Item, _ text: String, replacing typed: String) {
         reset()
         held = []
-        let limit = Timer(timeInterval: 3, repeats: false) { [weak self] _ in self?.release() }
+        let deadline = Date() + 3
+        let limit = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in self?.release() }
         RunLoop.current.add(limit, forMode: .common)
         self.limit = limit
         DispatchQueue.main.async { [self] in
+            guard Date() < deadline else { return }
             onPaste?(item, text, {
                 self.perform {
                     guard $0.limit === limit else { return }
                     $0.remove(typed) { $0.post(tap: .cgSessionEventTap) }
                     Inserter.paste()
                     $0.search.recordUse(of: item.id)
+                    DispatchQueue.main.async { self.onInsert?(item, nil) }
                 }
             }, { self.perform { if $0.limit === limit { $0.release() } } })
         }
@@ -188,14 +191,21 @@ final class Typing {
 
     /// Continues with the keys pressed during a paste
     private func release(post: (CGEvent) -> Void = { $0.post(tap: .cgSessionEventTap) }) {
-        let events = held ?? []
-        held = nil
-        limit?.invalidate()
-        limit = nil
-        for event in events where handle(event, post: post) {
+        for event in resume() where handle(event, post: post) {
             event.setIntegerValueField(.eventSourceUserData, value: Inserter.mark)
             post(event)
+            // the real one came while the key was held back
+            event.type = .keyUp
+            post(event)
         }
+    }
+
+    /// Returns the keys pressed during the paste
+    @discardableResult
+    private func resume() -> [CGEvent] {
+        defer { (held, limit) = (nil, nil) }
+        limit?.invalidate()
+        return held ?? []
     }
 
     func browse() { browse(matcher.query ?? "") }

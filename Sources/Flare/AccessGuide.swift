@@ -7,6 +7,7 @@ final class AccessGuide {
     private var panel: NSPanel?
     private var timer: Timer?
     private var onGranted: (() -> Void)?
+    private var hasAppeared = false
 
     private static let settings = "com.apple.systempreferences"
 
@@ -34,6 +35,7 @@ final class AccessGuide {
         timer = nil
         panel?.close()
         panel = nil
+        hasAppeared = false
     }
 
     private func follow() {
@@ -45,10 +47,13 @@ final class AccessGuide {
         guard let panel else { return }
         guard let window = Self.settingsFrame(), let screen = NSScreen.screens.first(where: { $0.frame.intersects(window) }) else {
             panel.orderOut(nil)
+            // closing its window quits System Settings
+            if hasAppeared, NSRunningApplication.runningApplications(withBundleIdentifier: Self.settings).isEmpty { close() }
             return
         }
         panel.setFrameOrigin(Self.origin(for: panel.frame.size, below: window, in: screen.visibleFrame))
         if !panel.isVisible { panel.orderFrontRegardless() }
+        hasAppeared = true
     }
 
     /// Under the list on the right side of the window, or over its bottom edge when there is no room below

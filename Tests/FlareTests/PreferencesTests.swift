@@ -100,6 +100,15 @@ struct ClipboardTests {
         #expect(board.data(forType: .html) == copied[.html])
     }
 
+    @Test func aSecondLoanGivesBackTheOriginal() async throws {
+        defer { board.releaseGlobally() }
+        Clipboard.copy([.string: Data("mine".utf8)], on: board)
+        var done = 0
+        for text in ["one", "two"] { Clipboard.lend([.string: Data(text.utf8)], on: board, press: { _ = board.string(forType: .string) }, onDone: { done += 1 }) }
+        try await wait { done == 2 }
+        #expect(board.string(forType: .string) == "mine")
+    }
+
     @Test func keepsSomethingCopiedInTheMeantime() async throws {
         defer { board.releaseGlobally() }
         Clipboard.copy([.string: Data("old".utf8)], on: board)

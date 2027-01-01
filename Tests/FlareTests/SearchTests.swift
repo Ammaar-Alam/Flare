@@ -109,9 +109,9 @@ struct LibraryTests {
         #expect(library.search.item(named: "rolling_eyes")?.id == "🚀")
     }
 
-    @Test func everyEmojiShortcodeFindsItsEmoji() {
+    @Test func everyShortcodeFindsItsItem() {
         let search = Search(items: english, uses: [:])
-        for item in english where item.kind == .emoji {
+        for item in english {
             for shortcode in item.shortcodes { #expect(search.item(named: shortcode)?.id == item.id) }
         }
     }

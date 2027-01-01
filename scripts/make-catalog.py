@@ -118,9 +118,14 @@ def emoticons(root):
 def main():
     root = Path(__file__).resolve().parent.parent
     for language in SHORTCODES:
-        rows = list(emoji(language))
+        rows = list(map(list, emoji(language)))
         taken = {bare(row[2]) for row in rows}
-        rows += [*emoticons(root), *symbols(taken)]
+        rows += map(list, [*emoticons(root), *symbols(taken)])
+        # emoji keep a shortcode that a symbol has too
+        owned = set()
+        for row in rows:
+            row[4] = [code + "-symbol" if same(code) in owned else code for code in row[4]]
+            owned.update(map(same, row[4]))
         lines = ["\t".join([*row[:4], *("|".join(column) for column in row[4:])]) for row in rows]
         path = root / f"Resources/catalog-{language}.tsv"
         path.write_text("\n".join(lines) + "\n", encoding="utf8")

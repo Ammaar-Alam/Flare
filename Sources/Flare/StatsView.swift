@@ -2,7 +2,7 @@ import SwiftUI
 
 struct StatsView: View {
     let library: Library
-    let tone: Int
+    let settings: Settings
 
     var body: some View {
         let used = library.search.items.compactMap { item in library.uses[item.id].map { (item: item, count: $0) } }.sorted { $0.count > $1.count }
@@ -40,7 +40,7 @@ struct StatsView: View {
         VStack(spacing: 10) {
             ForEach(used.prefix(8), id: \.item.id) { entry in
                 HStack(spacing: 12) {
-                    ItemGlyph(item: entry.item, tone: tone, size: 20)
+                    ItemGlyph(item: entry.item, tone: settings.current.skinTone, size: 20)
                         .frame(width: 32)
                     GeometryReader { space in
                         Capsule()

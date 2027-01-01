@@ -20,17 +20,17 @@ struct TypingTests {
             guard event.type == .keyDown else { return }
             if event.getIntegerValueField(.keyboardEventKeycode) == 51 { field = String(field.dropLast()) } else { field += event.characters }
         }
-        func press(_ event: CGEvent) {
+        func send(_ event: CGEvent) {
             if typing.handle(event, post: deliver) { deliver(event) }
         }
         for character in text {
-            press(key(character))
+            send(key(character))
         }
         for key in keys {
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true)!
+            let event = press(key)
             event.flags = flags
             if key != 51 { event.keyboardSetUnicodeString(stringLength: 1, unicodeString: [UniChar(key == 36 ? 13 : 0xF700)]) }
-            press(event)
+            send(event)
         }
         return field
     }
@@ -77,8 +77,7 @@ struct TypingTests {
         for _ in 0..<50 where finish == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(finish != nil)
         // released keys go to the system, so only the waiting is checked here
-        let key = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
-        #expect(!typing.handle(key, post: { _ in }))
+        #expect(!typing.handle(key("a"), post: { _ in }))
     }
 
     @Test func replacesASelectionInOneStep() {
@@ -102,7 +101,7 @@ struct TypingTests {
         // a late answer for the first shortcode says nothing about the second
         answers[0](true)
         #expect(typing.handle(key("s"), post: { _ in }))
-        #expect(typing.handle(CGEvent(keyboardEventSource: nil, virtualKey: 51, keyDown: true)!, post: { _ in }))
+        #expect(typing.handle(press(51), post: { _ in }))
         answers[1](true)
         #expect(!typing.handle(key(":"), post: { _ in }))
     }
@@ -112,8 +111,15 @@ struct TypingTests {
         typing.insert(Item(kind: .emoji, category: "", content: "😭", name: "", shortcodes: ["sob"])) { _ in Issue.record("typed") }
     }
 
+    private func press(_ key: CGKeyCode) -> CGEvent {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true)!
+        // new events carry the modifiers held on the real keyboard
+        event.flags = []
+        return event
+    }
+
     private func key(_ character: Character) -> CGEvent {
-        let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
+        let event = press(0)
         let units = Array(String(character).utf16)
         event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
         return event

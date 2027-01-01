@@ -2220,7 +2220,7 @@ symbol	Math	√	square root	sqrt|square-root
 symbol	Math	∛	cube root	cube-root		
 symbol	Math	∜	fourth root	fourth-root		
 symbol	Math	∝	proportional to	proportional-to		
-symbol	Math	∞	infinity	infinity		
+symbol	Math	∞	infinity	infinity-symbol		
 symbol	Math	∟	right angle	right-angle		
 symbol	Math	∠	angle	angle		
 symbol	Math	∡	measured angle	measured-angle		
@@ -2561,7 +2561,7 @@ symbol	Punctuation	“	left double quotation mark	left-double-quotation-mark
 symbol	Punctuation	”	right double quotation mark	right-double-quotation-mark		
 symbol	Punctuation	„	double low-9 quotation mark	double-low-9-quotation-mark		
 symbol	Punctuation	‟	double high-reversed-9 quotation mark	double-high-reversed-9-quotation-mark		
-symbol	Punctuation	†	dagger	dagger		
+symbol	Punctuation	†	dagger	dagger-symbol		
 symbol	Punctuation	‡	double dagger	double-dagger		
 symbol	Punctuation	•	bullet	bullet|bullet		
 symbol	Punctuation	‣	triangular bullet	triangular-bullet		
@@ -2581,7 +2581,7 @@ symbol	Punctuation	‸	caret	caret
 symbol	Punctuation	‹	single left-pointing angle quotation mark	single-left-pointing-angle-quotation-mark		
 symbol	Punctuation	›	single right-pointing angle quotation mark	single-right-pointing-angle-quotation-mark		
 symbol	Punctuation	※	reference mark	reference-mark		
-symbol	Punctuation	‽	interrobang	interrobang		
+symbol	Punctuation	‽	interrobang	interrobang-symbol		
 symbol	Punctuation	‾	overline	overline		
 symbol	Punctuation	‿	undertie	undertie		
 symbol	Punctuation	⁀	character tie	character-tie		
@@ -2878,11 +2878,11 @@ symbol	Shapes	◇	white diamond	white-diamond
 symbol	Shapes	◈	white diamond containing black small diamond	white-diamond-containing-black-small-diamond		
 symbol	Shapes	◉	fisheye	fisheye		
 symbol	Shapes	◊	lozenge	lozenge		
-symbol	Shapes	○	white circle	white-circle		
+symbol	Shapes	○	white circle	white-circle-symbol		
 symbol	Shapes	◌	dotted circle	dotted-circle		
 symbol	Shapes	◍	circle with vertical fill	circle-with-vertical-fill		
-symbol	Shapes	◎	bullseye	bullseye		
-symbol	Shapes	●	black circle	black-circle		
+symbol	Shapes	◎	bullseye	bullseye-symbol		
+symbol	Shapes	●	black circle	black-circle-symbol		
 symbol	Shapes	◐	circle with left half black	circle-with-left-half-black		
 symbol	Shapes	◑	circle with right half black	circle-with-right-half-black		
 symbol	Shapes	◒	circle with lower half black	circle-with-lower-half-black		
@@ -2957,7 +2957,7 @@ symbol	Shapes	⬮	black vertical ellipse	black-vertical-ellipse
 symbol	Shapes	⬯	white vertical ellipse	white-vertical-ellipse		
 symbol	Technical	⌀	diameter sign	diameter-sign		
 symbol	Technical	⌁	electric arrow	electric-arrow		
-symbol	Technical	⌂	house	house		
+symbol	Technical	⌂	house	house-symbol		
 symbol	Technical	⌃	up arrowhead	control|ctrl|up-arrowhead		
 symbol	Technical	⌄	down arrowhead	down-arrowhead		
 symbol	Technical	⌅	projective	projective		
@@ -2988,7 +2988,7 @@ symbol	Technical	⌟	bottom right corner	bottom-right-corner
 symbol	Technical	⌠	top half integral	top-half-integral		
 symbol	Technical	⌡	bottom half integral	bottom-half-integral		
 symbol	Technical	⌢	frown	frown		
-symbol	Technical	⌣	smile	smile		
+symbol	Technical	⌣	smile	smile-symbol		
 symbol	Technical	⌤	up arrowhead between two horizontal bars	up-arrowhead-between-two-horizontal-bars		
 symbol	Technical	⌥	option key	option|alt|option-key		
 symbol	Technical	⌦	erase to the right	erase-to-the-right		
@@ -3193,15 +3193,15 @@ symbol	Technical	⏾	power sleep symbol	power-sleep-symbol
 symbol	Technical	⏿	observer eye symbol	observer-eye-symbol		
 symbol	Marks	★	black star	black-star		
 symbol	Marks	☆	white star	white-star		
-symbol	Marks	☇	lightning	lightning		
+symbol	Marks	☇	lightning	lightning-symbol		
 symbol	Marks	☈	thunderstorm	thunderstorm		
-symbol	Marks	☉	sun	sun		
+symbol	Marks	☉	sun	sun-symbol		
 symbol	Marks	☊	ascending node	ascending-node		
 symbol	Marks	☋	descending node	descending-node		
 symbol	Marks	☌	conjunction	conjunction		
 symbol	Marks	☍	opposition	opposition		
 symbol	Marks	☏	white telephone	white-telephone		
-symbol	Marks	☐	ballot box	ballot-box		
+symbol	Marks	☐	ballot box	ballot-box-symbol		
 symbol	Marks	☒	ballot box with x	ballot-box-with-x		
 symbol	Marks	☓	saltire	saltire		
 symbol	Marks	☖	white shogi piece	white-shogi-piece		
@@ -3231,12 +3231,12 @@ symbol	Marks	☶	trigram for mountain	trigram-for-mountain
 symbol	Marks	☷	trigram for earth	trigram-for-earth		
 symbol	Marks	☻	black smiling face	black-smiling-face		
 symbol	Marks	☼	white sun with rays	white-sun-with-rays		
-symbol	Marks	☽	first quarter moon	first-quarter-moon		
-symbol	Marks	☾	last quarter moon	last-quarter-moon		
+symbol	Marks	☽	first quarter moon	first-quarter-moon-symbol		
+symbol	Marks	☾	last quarter moon	last-quarter-moon-symbol		
 symbol	Marks	☿	mercury	mercury		
 symbol	Marks	♁	earth	earth		
 symbol	Marks	♃	jupiter	jupiter		
-symbol	Marks	♄	saturn	saturn		
+symbol	Marks	♄	saturn	saturn-symbol		
 symbol	Marks	♅	uranus	uranus		
 symbol	Marks	♆	neptune	neptune		
 symbol	Marks	♇	pluto	pluto		
@@ -3291,8 +3291,8 @@ symbol	Marks	⚌	digram for greater yang	digram-for-greater-yang
 symbol	Marks	⚍	digram for lesser yin	digram-for-lesser-yin		
 symbol	Marks	⚎	digram for lesser yang	digram-for-lesser-yang		
 symbol	Marks	⚏	digram for greater yin	digram-for-greater-yin		
-symbol	Marks	⚐	white flag	white-flag		
-symbol	Marks	⚑	black flag	black-flag		
+symbol	Marks	⚐	white flag	white-flag-symbol		
+symbol	Marks	⚑	black flag	black-flag-symbol		
 symbol	Marks	⚘	flower	flower		
 symbol	Marks	⚚	staff of hermes	staff-of-hermes		
 symbol	Marks	⚝	outlined white star	outlined-white-star		
@@ -3354,7 +3354,7 @@ symbol	Marks	⛥	right-handed interlaced pentagram	right-handed-interlaced-penta
 symbol	Marks	⛦	left-handed interlaced pentagram	left-handed-interlaced-pentagram		
 symbol	Marks	⛧	inverted pentagram	inverted-pentagram		
 symbol	Marks	⛨	black cross on shield	black-cross-on-shield		
-symbol	Marks	⛫	castle	castle		
+symbol	Marks	⛫	castle	castle-symbol		
 symbol	Marks	⛬	historic site	historic-site		
 symbol	Marks	⛭	gear without hub	gear-without-hub		
 symbol	Marks	⛮	gear with handles	gear-with-handles		
@@ -3372,7 +3372,7 @@ symbol	Marks	✇	tape drive	tape-drive
 symbol	Marks	✎	lower right pencil	lower-right-pencil		
 symbol	Marks	✐	upper right pencil	upper-right-pencil		
 symbol	Marks	✑	white nib	white-nib		
-symbol	Marks	✓	check mark	check-mark		
+symbol	Marks	✓	check mark	check-mark-symbol		
 symbol	Marks	✕	multiplication x	multiplication-x		
 symbol	Marks	✗	ballot x	ballot-x		
 symbol	Marks	✘	heavy ballot x	heavy-ballot-x		

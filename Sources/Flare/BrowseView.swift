@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 struct BrowseView: View {
     let library: Library
-    let tone: Int
+    let settings: Settings
     @State var query: String
     @State private var category: String?
     @State private var selection: Item.ID?
@@ -12,6 +12,8 @@ struct BrowseView: View {
     @State private var copied: Item.ID?
 
     private static let mostUsed = "Most Used"
+
+    private var tone: Int { settings.current.skinTone }
 
     var body: some View {
         NavigationSplitView {

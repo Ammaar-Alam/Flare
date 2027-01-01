@@ -25,6 +25,8 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
 
     /// Calls press once the contents are ready, and onDone once the clipboard is back to what it was
     static func lend(_ contents: Contents, on board: NSPasteboard = .general, press: () -> Void, onDone: @escaping () -> Void) {
+        // or the earlier loan would be mistaken for what the person copied
+        settle()
         // the pasteboard keeps the loan until it takes the contents back
         let loan = Clipboard(contents, on: board, onDone: onDone)
         let change = board.changeCount
@@ -43,16 +45,19 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         item.setDataProvider(loan, forTypes: Array(contents.keys))
         item.setData(Data(), forType: transient)
         board.clearContents()
-        board.writeObjects([item])
+        let isReady = board.writeObjects([item])
         loan.change = board.changeCount
         current = loan
+        guard isReady else { return loan.giveBack() }
         loan.end(after: 2)
         press()
     }
 
-    static func copy(_ contents: Contents, on board: NSPasteboard = .general) {
+    /// Returns whether it worked
+    @discardableResult
+    static func copy(_ contents: Contents, on board: NSPasteboard = .general) -> Bool {
         board.clearContents()
-        board.writeObjects([item(contents)])
+        return board.writeObjects([item(contents)])
     }
 
     nonisolated func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
@@ -73,7 +78,7 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         self.ending = ending
     }
 
-    /// Call before quitting, or the clipboard would be left empty
+    /// Ends a loan early. Call before quitting, or the clipboard would be left empty
     static func settle() { current?.giveBack() }
 
     private func giveBack() {

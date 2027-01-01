@@ -58,23 +58,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         typing.onMatches = { [popup] matches, selected in popup.show(matches, selected: selected) }
         typing.onTrigger = { [settings] answer in answer(!Focus.isOn(settings.current.disabledWebsites)) }
         typing.select = Focus.select
-        let recordUse = { [library] (item: Item) in
+        typing.onInsert = { [library, settings] item, text in
             // an alert here would interrupt typing
             do { try library.recordUse(of: item.id) } catch { NSLog("Could not save use counts: %@", error.localizedDescription) }
-        }
-        typing.onInsert = { [settings] item, text in
-            recordUse(item)
-            if settings.current.copiesToClipboard, let contents = item.clipboardContents(as: text) { Clipboard.copy(contents) }
+            if settings.current.copiesToClipboard, let text, let contents = item.clipboardContents(as: text) { Clipboard.copy(contents) }
         }
         typing.onPaste = { [settings] item, text, press, done in
             guard let contents = item.clipboardContents(as: text) else { return done() }
-            let paste = {
-                recordUse(item)
-                press()
-            }
-            guard settings.current.copiesToClipboard else { return Clipboard.lend(contents, press: paste, onDone: done) }
-            Clipboard.copy(contents)
-            paste()
+            guard settings.current.copiesToClipboard else { return Clipboard.lend(contents, press: press, onDone: done) }
+            if Clipboard.copy(contents) { press() }
             done()
         }
         typing.onBrowse = { [weak self] query in self?.showBrowser(searching: query) }
@@ -128,7 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openHelp() { NSWorkspace.shared.open(URL(string: "https://github.com/Ammaar-Alam/Flare")!) }
 
     @objc private func showStats() {
-        windows.show("Stats") { NSHostingController(rootView: StatsView(library: library, tone: settings.current.skinTone)) }
+        windows.show("Stats") { NSHostingController(rootView: StatsView(library: library, settings: settings)) }
     }
 
     @objc private func showPreferences() {
@@ -141,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // starts over, so it searches for what was just typed
         if !query.isEmpty { windows.close("Browse") }
         windows.show("Browse") { $0.styleMask.insert(.resizable) } content: {
-            let host = NSHostingController(rootView: BrowseView(library: library, tone: settings.current.skinTone, query: query))
+            let host = NSHostingController(rootView: BrowseView(library: library, settings: settings, query: query))
             host.sceneBridgingOptions = .toolbars
             return host
         }
