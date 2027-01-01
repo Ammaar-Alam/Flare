@@ -24,7 +24,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var popup = Popup { [typing] item in typing.perform { $0.insert(item) } } onBrowse: { [typing] in typing.perform { $0.browse() } }
     private var statusItem: NSStatusItem!
     private var focus: Focus?
-    private var paste: Paste?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -66,8 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do { try library.recordUse(of: item.id) } catch { NSLog("Could not save use counts: %@", error.localizedDescription) }
             if settings.current.copiesToClipboard, let text, let contents = item.clipboardContents(as: text) { Clipboard.copy(contents) }
         }
-        typing.onPaste = { [weak self, settings] paste in
-            self?.paste = paste
+        typing.onPaste = { [settings] paste in
             guard let contents = paste.item.clipboardContents(as: paste.text), !paste.isCancelled() else { return paste.done() }
             guard settings.current.copiesToClipboard else { return Clipboard.lend(contents, press: paste.press, onDone: paste.done) }
             if Clipboard.copy(contents) { paste.press() }
@@ -93,14 +91,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard AXIsProcessTrusted() else { return }
         typing.start()
         guard focus == nil else { return }
-        focus = Focus(disabledApps: settings.current.disabledApps) { [weak self, typing] isAllowed in
-            // before the clipboard goes back, or Command-V could paste that
-            self?.paste?.cancel()
+        focus = Focus(disabledApps: settings.current.disabledApps) { [typing] isAllowed in
+            typing.stopInserting()
             typing.perform {
                 $0.isPaused = !isAllowed
                 $0.reset()
+                // a Command-V on its way would paste what the person had copied before
+                if !$0.isPasted { DispatchQueue.main.async { Clipboard.settle() } }
             }
-            Clipboard.settle()
         }
     }
 

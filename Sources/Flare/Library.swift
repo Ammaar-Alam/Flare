@@ -133,7 +133,11 @@ final class Library {
             guard !taken.isEmpty || item.kind == .image else { return item }
             var item = item
             item.shortcodes = (shortcuts[item.id] ?? []) + item.shortcodes.filter { !taken.contains(Search.fold($0)) }
-            if item.kind == .image { item.file = images.appending(path: item.content) }
+            if item.kind == .image {
+                item.file = images.appending(path: item.content)
+                // found by it even when the shortcuts are others
+                item.keywords = item.name
+            }
             return item
         }
         search = Search(items: items, uses: uses)

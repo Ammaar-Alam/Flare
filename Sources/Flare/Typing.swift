@@ -1,12 +1,11 @@
 import AppKit
+import os
 
 /// An item on its way through the clipboard
 struct Paste {
     let item: Item
     let text: String
     let isCancelled: () -> Bool
-    /// Takes effect at once, also while the listener is busy. Call before reset when the cursor moves
-    let cancel: () -> Void
     /// Call once the clipboard is ready
     let press: () -> Void
     let done: () -> Void
@@ -47,6 +46,11 @@ final class Typing {
     /// Keys pressed during a paste, nil when there is none
     private var held: [CGEvent]?
     private var pasting: DispatchWorkItem?
+    /// Command-V was sent and cannot be taken back, so the clipboard has to stay until the app has read it
+    private(set) var isPasted = false
+    /// Where the held keys belong
+    private var target: (pid_t?, Int) = (nil, 0)
+    private let moves = OSAllocatedUnfairLock(initialState: 0)
     /// Whether Flare is off on this website is not known yet
     private var isChecking = false
     /// Counts shortcodes, so a late answer for an earlier one is ignored
@@ -83,12 +87,19 @@ final class Typing {
         CFRunLoopWakeUp(loop)
     }
 
+    /// Call when the cursor moves, before reset. Takes effect at once, also while the listener waits for an app
+    func stopInserting() { moves.withLock { $0 += 1 } }
+
+    /// Changes with every move. Flare may not have heard of an app switch yet, so the app is part of it
+    private func place() -> (pid_t?, Int) { (destination(), moves.withLock { $0 }) }
+
     func reset() {
         matcher.reset()
         isChecking = false
         show([])
-        // the cursor moved during a paste, so neither it nor the keys may land there
-        resume()
+        // the cursor moved during a paste, so neither it nor the keys may land there.
+        // after Command-V new keys still wait, or another one could paste the same
+        if isPasted { (held, target) = ([], place()) } else { resume() }
     }
 
     private func check() {
@@ -179,7 +190,11 @@ final class Typing {
         if item.kind == .image || text.contains(where: \.isNewline) { return paste(item, text, replacing: typed, closing: closing) }
         // replacing a selection is one step, deleting shows every letter go in slower apps.
         // a field that cannot select it is usually still catching up, and the deletions arrive after the letters
-        if !select(typed) { Inserter.delete(typed.count, post: post) }
+        let start = place()
+        let isSelected = select(typed)
+        // selecting can take a while
+        guard place() == start else { return reset() }
+        if !isSelected { Inserter.delete(typed.count, post: post) }
         Inserter.type(text, post: post)
         search.recordUse(of: item.id)
         reset()
@@ -192,28 +207,21 @@ final class Typing {
         // marked, so it comes back as text and does not start a shortcode
         closing?.setIntegerValueField(.eventSourceUserData, value: Inserter.mark)
         held = closing.map { [$0] } ?? []
-        let app = destination()
+        target = place()
         // weak, because the work holds on to it too
         weak var current: DispatchWorkItem?
-        // Flare may not have heard of an app switch yet
-        let isHere = { [destination] in current?.isCancelled == false && destination() == app }
-        // does nothing once the paste is over
-        let whilePasting = { [self] (change: @escaping (Typing) -> Void) in
-            perform {
-                guard let current, $0.pasting === current else { return }
-                isHere() ? change($0) : $0.reset()
-            }
-        }
+        // does nothing once the paste was cancelled or is over
+        let whilePasting = { [self] (change: @escaping (Typing) -> Void) in perform { if let current, $0.pasting === current { change($0) } } }
         let work = DispatchWorkItem { [self] in
             let key = Inserter.pasteKey
-            onPaste?(Paste(item: item, text: text, isCancelled: { current?.isCancelled ?? true }, cancel: { current?.cancel() }, press: {
+            onPaste?(Paste(item: item, text: text, isCancelled: { current?.isCancelled ?? true }, press: {
                 whilePasting {
                     let isSelected = $0.select(typed)
-                    // selecting can take a while
-                    guard isHere() else { return $0.reset() }
+                    guard $0.place() == $0.target else { return $0.reset() }
                     $0.held?.removeFirst(closing == nil ? 0 : 1)
                     if !isSelected { Inserter.delete(typed.count, post: $0.post) }
                     Inserter.paste(with: key, post: $0.post)
+                    $0.isPasted = true
                     $0.search.recordUse(of: item.id)
                     DispatchQueue.main.async { self.onInsert?(item, nil) }
                 }
@@ -227,7 +235,9 @@ final class Typing {
 
     /// Continues with the keys pressed during a paste
     private func release() {
-        for event in resume() where handle(event, isAllowed: true, post: post) {
+        let keys = resume()
+        guard place() == target else { return }
+        for event in keys where handle(event, isAllowed: true, post: post) {
             event.setIntegerValueField(.eventSourceUserData, value: Inserter.mark)
             post(event)
             // the real one came while the key was held back
@@ -239,7 +249,7 @@ final class Typing {
     /// Returns the keys pressed during the paste
     @discardableResult
     private func resume() -> [CGEvent] {
-        defer { (held, pasting) = (nil, nil) }
+        defer { (held, pasting, isPasted) = (nil, nil, false) }
         pasting?.cancel()
         return held ?? []
     }

@@ -137,13 +137,42 @@ struct TypingTests {
     }
 
     @Test @MainActor func aClickWhileSelectingStopsAPaste() async throws {
-        var paste: Paste?
-        typing.select = { _ in paste?.cancel(); return false }
+        var isDone = false
+        typing.select = { [typing] _ in typing.stopInserting(); return false }
         typing.post = { _ in Issue.record("typed after a click") }
-        typing.onPaste = { paste = $0; $0.press(); $0.done() }
+        typing.onPaste = { $0.press(); $0.done(); isDone = true }
         #expect(type("a :bye:") == "a :bye")
-        for _ in 0..<50 where paste == nil { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(paste?.isCancelled() == true)
+        for _ in 0..<50 where !isDone { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(isDone)
+    }
+
+    @Test func anAppSwitchWhileSelectingStopsTyping() {
+        var app: pid_t = 1
+        typing.preferences.disabledWebsites = []
+        typing.destination = { app }
+        typing.select = { _ in app = 2; return false }
+        for character in ":sob" { _ = typing.handle(key(character), post: { _ in Issue.record("typed") }) }
+        #expect(!typing.handle(key("\r"), post: { _ in Issue.record("typed into another app") }))
+    }
+
+    @Test @MainActor func keysAfterAClickWaitForTheClipboard() async throws {
+        var finish: (() -> Void)?
+        typing.onPaste = { $0.press(); finish = $0.done }
+        #expect(type("a :bye:") == "a :bye")
+        for _ in 0..<50 where finish == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!typing.handle(key("a"), post: { _ in }))
+        typing.stopInserting()
+        typing.reset()
+        #expect(typing.isPasted)
+        let paste = key("v")
+        paste.flags = .maskCommand
+        #expect(!typing.handle(paste, post: { _ in }))
+        var released = ""
+        typing.post = { if $0.type == .keyDown { released += $0.characters } }
+        finish?()
+        // the one from before the click is gone
+        #expect(released == "v")
+        #expect(!typing.isPasted)
     }
 
     @Test @MainActor func heldKeysStayOutOfAnotherApp() async throws {
@@ -201,7 +230,7 @@ struct TypingTests {
     }
 
     private func key(_ character: Character) -> CGEvent {
-        let event = press(0)
+        let event = press(character == "\r" ? 36 : 0)
         let units = Array(String(character).utf16)
         event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
         return event

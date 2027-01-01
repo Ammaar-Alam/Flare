@@ -16,6 +16,7 @@ ditto "$binary_directory/Sparkle.framework" "$bundle/Contents/Frameworks/Sparkle
 install -S -m 644 Resources/Info.plist "$bundle/Contents/Info.plist"
 install -S -m 644 Resources/catalog-*.tsv "$bundle/Contents/Resources/"
 install -S -m 644 LICENSE "$bundle/Contents/Resources/LICENSE.txt"
+cat Resources/ThirdPartyLicenses.txt .build/checkouts/Sparkle/LICENSE > "$bundle/Contents/Resources/ThirdPartyLicenses.txt"
 # the icon is an Icon Composer document, edit it with the app that ships in Xcode
 xcrun actool Resources/AppIcon.icon --compile "$bundle/Contents/Resources" --app-icon AppIcon --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist build/icon.plist > /dev/null
 identity="${FLARE_SIGNING_IDENTITY:--}"

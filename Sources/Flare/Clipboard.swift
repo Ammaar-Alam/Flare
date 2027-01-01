@@ -79,7 +79,7 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         self.ending = ending
     }
 
-    /// Ends a loan early. Call before quitting, or the clipboard would be left empty, and when the cursor moves, or Command-V would paste the loan there
+    /// Ends a loan early. Call before quitting, or the clipboard would be left empty, and when a paste is cancelled
     static func settle() { current?.giveBack() }
 
     private func giveBack() {

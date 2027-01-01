@@ -166,6 +166,19 @@ struct LibraryTests {
         #expect(try Data(contentsOf: #require(item.file)) == Data("gif".utf8))
     }
 
+    @Test func imageIsFoundByItsNameWithoutThatShortcut() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let original = folder.appending(path: "Party Parrot.gif")
+        try Data("gif".utf8).write(to: original)
+        let library = Library(catalog: english, folder: folder)
+        try library.add(images: [original])
+        let image = try #require(library.search.items.first { $0.kind == .image })
+        try library.addShortcut("dance", to: image.id)
+        try library.removeShortcut("party-parrot", from: image.id)
+        #expect(library.search.matches("Party Parrot", limit: 8).first?.item.id == image.id)
+    }
+
     @Test func imageNamedWithoutLettersIsKept() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
