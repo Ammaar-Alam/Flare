@@ -27,7 +27,7 @@ struct Search {
 
     /// Letters may be skipped only when nothing else matches
     func matches(_ query: String, relatedWords: Bool = true, skippedLetters: Bool = true, limit: Int) -> [Match] {
-        let query = Self.fold(query[...])
+        let query = Self.fold(query)
         guard !query.isEmpty else { return [] }
         let word = [Self.space] + query
         let whole = [Self.newline] + word + [Self.newline]
@@ -68,7 +68,7 @@ struct Search {
     }
 
     func item(named shortcode: String) -> Item? {
-        let line = [Self.newline, Self.space] + Self.fold(shortcode[...]) + [Self.newline]
+        let line = [Self.newline, Self.space] + Self.fold(shortcode) + [Self.newline]
         return shortcodes.firstIndex { Self.contains($0, line) }.map { items[$0] }
     }
 
@@ -86,7 +86,7 @@ struct Search {
     }
 
     /// -, _ and accents make no difference
-    private static func fold(_ text: Substring) -> [UInt8] {
+    static func fold(_ text: some StringProtocol) -> [UInt8] {
         let isPlain = text.utf8.allSatisfy { $0 < 128 }
         let folded = isPlain ? text.lowercased() : text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
         return folded.utf8.map { $0 == UInt8(ascii: "-") || $0 == UInt8(ascii: "_") ? space : $0 }

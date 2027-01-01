@@ -8,12 +8,12 @@ final class Typing {
 
     /// The matches to show and the selected row, where the row after the last match browses. Empty closes the popup
     var onMatches: (([Match], Int) -> Void)?
-    /// A shortcode may be starting
-    var onTrigger: (() -> Void)?
+    /// A shortcode may be starting. Asks whether Flare may act here
+    var onTrigger: ((_ answer: @escaping (Bool) -> Void) -> Void)?
     /// An item was typed as this text
     var onInsert: ((Item, String) -> Void)?
-    /// Asks for an item that cannot be typed to be pasted. Typing waits until the last argument is called
-    var onPaste: ((Item, String, @escaping () -> Void) -> Void)?
+    /// Asks for the clipboard to hold an item that cannot be typed. Typing waits from here until done
+    var onPaste: ((Item, String, _ press: @escaping () -> Void, _ done: @escaping () -> Void) -> Void)?
     /// Asks for the browser, searching for what was typed
     var onBrowse: ((String) -> Void)?
 
@@ -32,6 +32,8 @@ final class Typing {
     private var limit: Timer?
     /// Whether Flare is off on this website is not known yet
     private var isChecking = false
+    /// Counts shortcodes, so a late answer for an earlier one is ignored
+    private var checks = 0
     private var tap: CFMachPort?
     private var loop: CFRunLoop?
 
@@ -68,16 +70,29 @@ final class Typing {
         matcher.reset()
         isChecking = false
         show([])
+        // the cursor moved during a paste, so it must not land there
+        if held != nil { release() }
     }
 
-    /// The answer to onTrigger
-    func allow(_ isAllowed: Bool) {
-        guard isAllowed else { return reset() }
-        isChecking = false
-        search(for: matcher.query)
+    private func check() {
+        isChecking = true
+        checks += 1
+        let check = checks
+        DispatchQueue.main.async { [self] in
+            onTrigger? { isAllowed in
+                self.perform {
+                    guard $0.isChecking, $0.checks == check else { return }
+                    guard isAllowed else { return $0.reset() }
+                    $0.isChecking = false
+                    $0.search(for: $0.matcher.query)
+                }
+            }
+        }
     }
 
+    /// Does nothing when the popup closed in the meantime
     func insert(_ item: Item, post: (CGEvent) -> Void = { $0.post(tap: .cgSessionEventTap) }) {
+        guard matches.contains(where: { $0.item.id == item.id }) else { return }
         insert(item, replacing: matcher.typed, post: post)
     }
 
@@ -124,10 +139,7 @@ final class Typing {
                     insert(item, replacing: typed, post: post)
                     return false
                 }
-                if matcher.isOpening, !preferences.disabledWebsites.isEmpty {
-                    isChecking = true
-                    DispatchQueue.main.async { [onTrigger] in onTrigger?() }
-                }
+                if matcher.isOpening, !preferences.disabledWebsites.isEmpty { check() }
             }
         }
         search(for: matcher.query)
@@ -142,19 +154,35 @@ final class Typing {
     private func insert(_ item: Item, replacing typed: String, post: (CGEvent) -> Void) {
         let text = item.text(tone: preferences.skinTone)
         // a typed new line would send the message in chat apps
-        let isPasted = item.kind == .image || text.contains(where: \.isNewline)
-        // replacing a selection is one step, deleting shows every letter go in slower apps
-        if !select(typed) { Inserter.delete(typed.count, post: post) }
-        if !isPasted { Inserter.type(text, post: post) }
+        if item.kind == .image || text.contains(where: \.isNewline) { return paste(item, text, replacing: typed) }
+        remove(typed, post: post)
+        Inserter.type(text, post: post)
         search.recordUse(of: item.id)
         reset()
-        guard isPasted else { return DispatchQueue.main.async { [onInsert] in onInsert?(item, text) } }
+        DispatchQueue.main.async { [onInsert] in onInsert?(item, text) }
+    }
+
+    /// Replacing a selection is one step, deleting shows every letter go in slower apps
+    private func remove(_ typed: String, post: (CGEvent) -> Void) {
+        if !select(typed) { Inserter.delete(typed.count, post: post) }
+    }
+
+    /// The shortcode stays until the clipboard is ready
+    private func paste(_ item: Item, _ text: String, replacing typed: String) {
+        reset()
         held = []
         let limit = Timer(timeInterval: 3, repeats: false) { [weak self] _ in self?.release() }
         RunLoop.current.add(limit, forMode: .common)
         self.limit = limit
         DispatchQueue.main.async { [self] in
-            onPaste?(item, text) { self.perform { if $0.limit === limit { $0.release() } } }
+            onPaste?(item, text, {
+                self.perform {
+                    guard $0.limit === limit else { return }
+                    $0.remove(typed) { $0.post(tap: .cgSessionEventTap) }
+                    Inserter.paste()
+                    $0.search.recordUse(of: item.id)
+                }
+            }, { self.perform { if $0.limit === limit { $0.release() } } })
         }
     }
 

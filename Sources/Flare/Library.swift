@@ -39,8 +39,8 @@ final class Library {
         self.uses.merge(uses, uniquingKeysWith: max)
         for (id, codes) in shortcuts {
             // one the person has moved to another item stays there
-            let taken = Set(self.shortcuts.values.joined())
-            self.shortcuts[id, default: []] += codes.filter { !taken.contains($0) }
+            let taken = taken(self.shortcuts)
+            self.shortcuts[id, default: []] += codes.filter { !taken.contains(Search.fold($0)) }
         }
         try write(self.uses, "usage.json")
         try save()
@@ -89,7 +89,7 @@ final class Library {
     func addShortcut(_ text: String, to id: Item.ID) throws {
         let shortcut = Self.shortcode(from: text)
         guard !shortcut.isEmpty else { return }
-        shortcuts = shortcuts.mapValues { $0.filter { $0 != shortcut } }.filter { !$0.value.isEmpty }
+        shortcuts = shortcuts.mapValues { $0.filter { Search.fold($0) != Search.fold(shortcut) } }.filter { !$0.value.isEmpty }
         shortcuts[id, default: []].append(shortcut)
         try save()
     }
@@ -105,13 +105,18 @@ final class Library {
         text.lowercased().split { !($0.isLetter || $0.isNumber || "+-_".contains($0)) }.joined(separator: "-")
     }
 
+    /// As the search sees them, where rolling-eyes and rolling_eyes are the same
+    private func taken(_ shortcuts: [Item.ID: [String]]) -> Set<[UInt8]> {
+        Set(shortcuts.values.joined().map { Search.fold($0) })
+    }
+
     private func rebuild() {
         // a shortcut the person chose belongs to that item alone
-        let taken = Set(shortcuts.values.joined())
+        let taken = taken(shortcuts)
         let items = (additions + catalog).map { item in
             guard !taken.isEmpty || item.kind == .image else { return item }
             var item = item
-            item.shortcodes = (shortcuts[item.id] ?? []) + item.shortcodes.filter { !taken.contains($0) }
+            item.shortcodes = (shortcuts[item.id] ?? []) + item.shortcodes.filter { !taken.contains(Search.fold($0)) }
             if item.kind == .image { item.file = images.appending(path: item.content) }
             return item
         }

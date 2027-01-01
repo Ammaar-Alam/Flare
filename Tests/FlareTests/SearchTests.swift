@@ -102,6 +102,20 @@ struct LibraryTests {
         #expect(library.search.item(named: "vomit")?.content == "🤮")
     }
 
+    @Test func spellingDoesNotSplitAShortcut() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = Library(catalog: english, folder: folder)
+        try library.addShortcut("rolling-eyes", to: "🚀")
+        #expect(library.search.item(named: "rolling_eyes")?.id == "🚀")
+    }
+
+    @Test func everyEmojiShortcodeFindsItsEmoji() {
+        let search = Search(items: english, uses: [:])
+        for item in english where item.kind == .emoji {
+            for shortcode in item.shortcodes { #expect(search.item(named: shortcode)?.id == item.id) }
+        }
+    }
+
     @Test func mergingLeavesAMovedShortcutWhereItIs() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let library = Library(catalog: english, folder: folder)

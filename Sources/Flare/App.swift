@@ -39,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !AXIsProcessTrusted() || offersRocket { showWelcome() }
     }
 
+    func applicationWillTerminate(_ notification: Notification) { Clipboard.settle() }
+
     private var offersRocket: Bool { RocketImport.isAvailable && !settings.current.hasOfferedRocket }
 
     /// Opening Flare again is the way back in when its menu bar icon is hidden
@@ -54,10 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         library.onChange = { [typing] search in typing.perform { $0.search = search } }
         settings.onChange = { [weak self] old in self?.apply(replacing: old) }
         typing.onMatches = { [popup] matches, selected in popup.show(matches, selected: selected) }
-        typing.onTrigger = { [settings, typing] in
-            let isAllowed = !Focus.isOn(settings.current.disabledWebsites)
-            typing.perform { $0.allow(isAllowed) }
-        }
+        typing.onTrigger = { [settings] answer in answer(!Focus.isOn(settings.current.disabledWebsites)) }
         typing.select = Focus.select
         let recordUse = { [library] (item: Item) in
             // an alert here would interrupt typing
@@ -67,12 +66,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             recordUse(item)
             if settings.current.copiesToClipboard, let contents = item.clipboardContents(as: text) { Clipboard.copy(contents) }
         }
-        typing.onPaste = { [settings] item, text, done in
+        typing.onPaste = { [settings] item, text, press, done in
             guard let contents = item.clipboardContents(as: text) else { return done() }
-            recordUse(item)
-            guard settings.current.copiesToClipboard else { return Clipboard.lend(contents, press: { Inserter.paste() }, onDone: done) }
+            let paste = {
+                recordUse(item)
+                press()
+            }
+            guard settings.current.copiesToClipboard else { return Clipboard.lend(contents, press: paste, onDone: done) }
             Clipboard.copy(contents)
-            Inserter.paste()
+            paste()
             done()
         }
         typing.onBrowse = { [weak self] query in self?.showBrowser(searching: query) }
@@ -97,8 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard focus == nil else { return }
         focus = Focus(disabledApps: settings.current.disabledApps) { [typing] isAllowed in
             typing.perform {
-                $0.reset()
                 $0.isPaused = !isAllowed
+                $0.reset()
             }
         }
     }
@@ -154,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             $0.titleVisibility = .hidden
             $0.isMovableByWindowBackground = true
         } content: {
-            NSHostingController(rootView: WelcomeView(step: step, preferences: settings.current, allow: { [self] in
+            NSHostingController(rootView: WelcomeView(step: step, settings: settings, allow: { [self] in
                 guide.show { [self] in
                     startTyping()
                     showWelcome()

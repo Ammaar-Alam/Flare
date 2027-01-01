@@ -71,8 +71,9 @@ struct TypingTests {
 
     @Test @MainActor func keysWaitForAPasteAndArriveInOrder() async throws {
         var finish: (() -> Void)?
-        typing.onPaste = { finish = $2 }
-        #expect(type("a :bye:") == "a ")
+        typing.onPaste = { finish = $3 }
+        // the shortcode stays until the clipboard is ready
+        #expect(type("a :bye:") == "a :bye")
         for _ in 0..<50 where finish == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(finish != nil)
         // released keys go to the system, so only the waiting is checked here
@@ -91,13 +92,24 @@ struct TypingTests {
         #expect(keys == 2)
     }
 
-    @Test func waitsForTheWebsiteAnswer() {
-        typing.reset()
+    @Test @MainActor func waitsForTheWebsiteAnswer() async throws {
+        var answers: [(Bool) -> Void] = []
+        typing.onTrigger = { answers.append($0) }
         typing.preferences.disabledWebsites = ["slack.com"]
-        for character in ":sob:" { #expect(typing.handle(key(character), post: { _ in })) }
-        for character in " :sob" { _ = typing.handle(key(character), post: { _ in }) }
-        typing.allow(true)
+        for character in ":sob: :sob" { #expect(typing.handle(key(character), post: { _ in })) }
+        for _ in 0..<50 where answers.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(answers.count == 2)
+        // a late answer for the first shortcode says nothing about the second
+        answers[0](true)
+        #expect(typing.handle(key("s"), post: { _ in }))
+        #expect(typing.handle(CGEvent(keyboardEventSource: nil, virtualKey: 51, keyDown: true)!, post: { _ in }))
+        answers[1](true)
         #expect(!typing.handle(key(":"), post: { _ in }))
+    }
+
+    @Test func aClickAfterThePopupClosedDoesNothing() {
+        #expect(type("text :so", then: [53]) == "text :so")
+        typing.insert(Item(kind: .emoji, category: "", content: "😭", name: "", shortcodes: ["sob"])) { _ in Issue.record("typed") }
     }
 
     private func key(_ character: Character) -> CGEvent {

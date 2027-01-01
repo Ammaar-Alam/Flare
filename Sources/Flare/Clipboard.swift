@@ -8,6 +8,8 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
     // clipboard managers skip contents marked like this
     private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
+    private static var current: Clipboard?
+
     private let board: NSPasteboard
     private let contents: Contents
     private let onDone: () -> Void
@@ -25,6 +27,7 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
     static func lend(_ contents: Contents, on board: NSPasteboard = .general, press: () -> Void, onDone: @escaping () -> Void) {
         // the pasteboard keeps the loan until it takes the contents back
         let loan = Clipboard(contents, on: board, onDone: onDone)
+        let change = board.changeCount
         loan.previous = (board.pasteboardItems ?? []).map { item in
             Contents(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type, $0) } })
         }.filter { !$0.isEmpty }
@@ -34,12 +37,15 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
             onDone()
             return
         }
+        // something was copied while reading, which can take a while
+        guard board.changeCount == change else { return lend(contents, on: board, press: press, onDone: onDone) }
         let item = NSPasteboardItem()
         item.setDataProvider(loan, forTypes: Array(contents.keys))
         item.setData(Data(), forType: transient)
         board.clearContents()
         board.writeObjects([item])
         loan.change = board.changeCount
+        current = loan
         loan.end(after: 2)
         press()
     }
@@ -67,8 +73,13 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         self.ending = ending
     }
 
+    /// Call before quitting, or the clipboard would be left empty
+    static func settle() { current?.giveBack() }
+
     private func giveBack() {
+        ending?.invalidate()
         ending = nil
+        Self.current = nil
         // something copied in the meantime stays
         if board.changeCount == change {
             board.clearContents()

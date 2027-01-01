@@ -8,7 +8,7 @@ struct WelcomeView: View {
     enum Step { case access, rocket, ready }
 
     @State var step: Step
-    let preferences: Preferences
+    let settings: Settings
     let allow: () -> Void
     /// Returns how many uses came along, nil when it failed
     let importRocket: () -> Int?
@@ -87,8 +87,8 @@ struct WelcomeView: View {
     // MARK: text
 
     private var shortcode: String {
-        let trigger = preferences.trigger
-        return (preferences.isDoubleTrigger ? trigger + trigger : trigger) + "wave" + trigger
+        let trigger = settings.current.trigger
+        return (settings.current.isDoubleTrigger ? trigger + trigger : trigger) + "wave" + trigger
     }
 
     private var title: String {

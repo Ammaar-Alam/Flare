@@ -60,7 +60,11 @@ final class Focus: NSObject {
 
     /// The address of the page around the text cursor
     private static func page() -> URL? {
+        // Chrome tells this for the window before it shares any text
+        if let app = app(), let window = copy(app, kAXFocusedWindowAttribute),
+           let page = (copy(window as! AXUIElement, kAXDocumentAttribute) as? String).flatMap(URL.init), page.host() != nil { return page }
         var element = field()
+        if element == nil { askToShare() }
         // text fields sit a few dozen levels deep on some pages
         for _ in 0..<100 {
             guard let current = element else { return nil }
@@ -72,9 +76,12 @@ final class Focus: NSObject {
 
     // MARK: cursor
 
+    nonisolated private static func app() -> AXUIElement? {
+        NSWorkspace.shared.frontmostApplication.map { AXUIElementCreateApplication($0.processIdentifier) }
+    }
+
     nonisolated private static func field() -> AXUIElement? {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
-        return copy(AXUIElementCreateApplication(app.processIdentifier), kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
+        app().flatMap { copy($0, kAXFocusedUIElementAttribute) }.map { $0 as! AXUIElement }
     }
 
     /// Electron apps and Chrome share their text only after being asked. Once is enough, Chrome starts its delay over each time

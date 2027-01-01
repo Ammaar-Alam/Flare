@@ -66,9 +66,20 @@ def fold(text):
     return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if not unicodedata.combining(c))
 
 
+def same(code):
+    """Equal for spellings that the search does not tell apart"""
+    return fold(code).replace("_", "-").replace(" ", "-")
+
+
 def emoji(language):
     sources = [emojibase(path) for path in SHORTCODES[language]]
     related = related_words() if language == "en" else {}
+    # sources disagree on a few shortcodes, the first source decides which emoji has it
+    owners = {}
+    for source in sources:
+        for hexcode, value in source.items():
+            for code in codes(value):
+                owners.setdefault(same(code), hexcode)
     for entry in sorted(emojibase(f"{language}/data"), key=lambda e: e.get("order", 9999)):
         category = CATEGORIES[entry["group"]] if "group" in entry else None
         if category is None or entry["version"] > EMOJI_VERSION:
@@ -77,10 +88,13 @@ def emoji(language):
         shortcodes = {}
         for source in sources:
             for code in codes(source.get(entry["hexcode"])):
-                shortcodes.setdefault(code.replace("_", "-"), code)
+                if owners[same(code)] == entry["hexcode"]:
+                    shortcodes.setdefault(same(code), code)
         # five tones, two-person emoji also list mixed pairs that the preference cannot express
         tones = [skin["emoji"] for skin in entry.get("skins", []) if isinstance(skin["tone"], int)]
-        words = [fold(word).replace("_", " ") for word in entry.get("tags", []) + related.get(bare(entry["emoji"]), [])]
+        # the name too, unless a shortcode already has it
+        name = [entry["label"]] if same(entry["label"]) not in shortcodes else []
+        words = [fold(word).replace("_", " ") for word in name + entry.get("tags", []) + related.get(bare(entry["emoji"]), [])]
         yield "emoji", category, entry["emoji"], entry["label"], shortcodes.values(), dict.fromkeys(words), tones
 
 
@@ -98,7 +112,7 @@ def symbols(taken):
 def emoticons(root):
     for line in (root / "assets/emoticons.tsv").read_text(encoding="utf8").splitlines():
         content, name, shortcodes = line.split("\t")
-        yield "symbol", "Emoticons", content, name, shortcodes.split("|"), [], []
+        yield "symbol", "Emoticons", content, name, shortcodes.split("|"), [fold(name)], []
 
 
 def main():

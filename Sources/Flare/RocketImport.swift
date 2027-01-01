@@ -34,13 +34,17 @@ struct RocketImport {
         // Rocket counts every skin tone and spelling of an emoji separately
         let ids = Dictionary(search.items.flatMap { item in ([item.content] + item.tones).map { (Self.bare($0), item.id) } }) { first, _ in first }
         var claimed: Set<String> = []
-        while sqlite3_step(statement) == SQLITE_ROW {
+        var step = sqlite3_step(statement)
+        while step == SQLITE_ROW {
+            defer { step = sqlite3_step(statement) }
             guard let id = ids[Self.bare(String(cString: sqlite3_column_text(statement, 0)))] else { continue }
             let phrase = Library.shortcode(from: String(cString: sqlite3_column_text(statement, 1)))
             uses[id, default: 0] += Int(sqlite3_column_int64(statement, 2))
             guard !phrase.isEmpty, claimed.insert(phrase).inserted, search.item(named: phrase)?.id != id else { continue }
             shortcuts[id, default: []].append(phrase)
         }
+        // anything else means only a part was read
+        guard step == SQLITE_DONE else { throw CocoaError(.fileReadUnknown) }
         uses = uses.filter { $0.value > 0 }
     }
 
