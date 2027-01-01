@@ -109,6 +109,16 @@ struct ClipboardTests {
         #expect(board.string(forType: .string) == "mine")
     }
 
+    @Test func leavesACopiedPasswordAlone() {
+        defer { board.releaseGlobally() }
+        Clipboard.copy([.string: Data("secret".utf8), .init("org.nspasteboard.ConcealedType"): Data()], on: board)
+        let change = board.changeCount
+        var isDone = false
+        Clipboard.lend([.string: Data("lent".utf8)], on: board, press: { Issue.record("pasted") }, onDone: { isDone = true })
+        #expect(isDone)
+        #expect(board.changeCount == change)
+    }
+
     @Test func keepsSomethingCopiedInTheMeantime() async throws {
         defer { board.releaseGlobally() }
         Clipboard.copy([.string: Data("old".utf8)], on: board)

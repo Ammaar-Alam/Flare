@@ -8,6 +8,9 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
     // clipboard managers skip contents marked like this
     private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
+    /// Password managers mark passwords like this, and clear only the copy they made themselves
+    private static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+
     private static var current: Clipboard?
 
     private let board: NSPasteboard
@@ -29,6 +32,10 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         settle()
         // the pasteboard keeps the loan until it takes the contents back
         let loan = Clipboard(contents, on: board, onDone: onDone)
+        if board.types?.contains(concealed) == true {
+            NSSound.beep()
+            return onDone()
+        }
         let change = board.changeCount
         let items = board.pasteboardItems
         loan.previous = (items ?? []).map { item in

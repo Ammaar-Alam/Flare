@@ -16,7 +16,10 @@ final class Focus: NSObject {
         super.init()
         // an app that hangs must not hang Flare, for this and every element below it
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.1)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(moved), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        // a swipe between full screen windows stays in the same app
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(moved), name: name, object: nil)
+        }
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(moved), name: .init(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil)
         let buttons: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         clicks = [
