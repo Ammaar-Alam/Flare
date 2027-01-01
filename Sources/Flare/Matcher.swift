@@ -2,6 +2,8 @@
 struct Matcher {
     var trigger: Character = ":"
     var isDouble = false
+    /// Characters after the trigger before the popup opens
+    var popupLength = 2
 
     /// The characters after the trigger, nil when no shortcode is being typed
     private var shortcode: String?
@@ -10,20 +12,24 @@ struct Matcher {
     /// The first of two triggers was just typed
     private var isHalfOpen = false
 
-    init(trigger: Character = ":", isDouble: Bool = false) {
+    init(trigger: Character = ":", isDouble: Bool = false, popupLength: Int = 2) {
         self.trigger = trigger
         self.isDouble = isDouble
+        self.popupLength = popupLength
     }
+
+    /// The trigger was just typed
+    var isOpening: Bool { shortcode == "" }
 
     /// The text to search for, nil while the popup should stay closed
     var query: String? {
-        guard let shortcode, shortcode.count > 1, let first = shortcode.first,
+        guard let shortcode, shortcode.count >= popupLength, let first = shortcode.first,
               first.isLetter || "+-".contains(first) else { return nil }
         return shortcode
     }
 
-    /// How many characters an insert replaces
-    var typedLength: Int { (shortcode?.count ?? 0) + (isDouble ? 2 : 1) }
+    /// The text an insert replaces
+    var typed: String { String(repeating: trigger, count: isDouble ? 2 : 1) + (shortcode ?? "") }
 
     /// Returns the finished shortcode when the character is its closing trigger
     mutating func type(_ character: Character) -> String? {

@@ -14,6 +14,8 @@ open build/Flare.app
 
 Set `FLARE_SIGNING_IDENTITY` to a certificate name or SHA-1 hash to keep the Accessibility permission between builds. Otherwise the app is ad-hoc signed.
 
+`scripts/release.sh` builds a signed, notarized DMG. It needs a Developer ID Application certificate and a `notarytool` keychain profile named `flare-notary`. Publishing the release updates the feed, which needs GitHub Pages with GitHub Actions as its source. `scripts/benchmark.sh` prints the memory and processor time of a running app.
+
 ## Guidelines
 
 - Keep changes focused, and put them in the file that owns the behavior.

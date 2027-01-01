@@ -19,6 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Tests
-        run: swift test
+        # side by side they hold up the main thread, which the paste tests time
+        run: swift test --no-parallel
       - name: App bundle
         run: scripts/build-app.sh
