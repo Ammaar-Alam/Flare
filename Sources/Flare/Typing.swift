@@ -28,8 +28,7 @@ final class Typing {
     private var selected = 0
     /// Keys pressed during a paste, nil when there is none
     private var held: [CGEvent]?
-    /// Ends a paste that never reports back, so the keyboard always comes back
-    private var limit: Timer?
+    private var pasting: DispatchWorkItem?
     /// Whether Flare is off on this website is not known yet
     private var isChecking = false
     /// Counts shortcodes, so a late answer for an earlier one is ignored
@@ -132,11 +131,13 @@ final class Typing {
             matcher.delete()
         case 51, 115...117, 119, 121, 123...126: // option delete, forward delete, arrows and page keys
             matcher.reset()
+        case _ where event.characters.count > 1: // text from another tool, which has to arrive whole
+            matcher.reset()
         default:
-            for character in event.characters {
+            if let character = event.characters.first {
                 let typed = matcher.typed
                 if let shortcode = matcher.type(character), !isChecking, let item = search.item(named: shortcode) {
-                    insert(item, replacing: typed, post: post)
+                    insert(item, replacing: typed, closing: event.copy(), post: post)
                     return false
                 }
                 if matcher.isOpening, !preferences.disabledWebsites.isEmpty { check() }
@@ -151,10 +152,10 @@ final class Typing {
         show(search.matches(query, relatedWords: preferences.relatedWords, skippedLetters: preferences.skippedLetters, limit: 8))
     }
 
-    private func insert(_ item: Item, replacing typed: String, post: (CGEvent) -> Void) {
+    private func insert(_ item: Item, replacing typed: String, closing: CGEvent? = nil, post: (CGEvent) -> Void) {
         let text = item.text(tone: preferences.skinTone)
         // a typed new line would send the message in chat apps
-        if item.kind == .image || text.contains(where: \.isNewline) { return paste(item, text, replacing: typed) }
+        if item.kind == .image || text.contains(where: \.isNewline) { return paste(item, text, replacing: typed, closing: closing) }
         remove(typed, post: post)
         Inserter.type(text, post: post)
         search.recordUse(of: item.id)
@@ -162,31 +163,35 @@ final class Typing {
         DispatchQueue.main.async { [onInsert] in onInsert?(item, text) }
     }
 
-    /// Replacing a selection is one step, deleting shows every letter go in slower apps
+    /// Replacing a selection is one step, deleting shows every letter go in slower apps.
+    /// A field that cannot select it is usually still catching up, and the deletions arrive after the letters
     private func remove(_ typed: String, post: (CGEvent) -> Void) {
         if !select(typed) { Inserter.delete(typed.count, post: post) }
     }
 
-    /// The shortcode stays until the clipboard is ready
-    private func paste(_ item: Item, _ text: String, replacing typed: String) {
+    /// The shortcode stays until the clipboard is ready, and gets its closing trigger back when that fails
+    private func paste(_ item: Item, _ text: String, replacing typed: String, closing: CGEvent?) {
         reset()
-        held = []
-        let deadline = Date() + 3
-        let limit = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in self?.release() }
-        RunLoop.current.add(limit, forMode: .common)
-        self.limit = limit
-        DispatchQueue.main.async { [self] in
-            guard Date() < deadline else { return }
+        held = closing.map { [$0] } ?? []
+        // weak, because the work holds on to it too
+        weak var current: DispatchWorkItem?
+        // does nothing once the paste was cancelled or is over
+        let whilePasting = { [self] (change: @escaping (Typing) -> Void) in perform { if let current, $0.pasting === current { change($0) } } }
+        let work = DispatchWorkItem { [self] in
             onPaste?(item, text, {
-                self.perform {
-                    guard $0.limit === limit else { return }
+                whilePasting {
+                    $0.held?.removeFirst(closing == nil ? 0 : 1)
                     $0.remove(typed) { $0.post(tap: .cgSessionEventTap) }
                     Inserter.paste()
                     $0.search.recordUse(of: item.id)
                     DispatchQueue.main.async { self.onInsert?(item, nil) }
                 }
-            }, { self.perform { if $0.limit === limit { $0.release() } } })
+            }, { whilePasting { $0.release() } })
         }
+        (pasting, current) = (work, work)
+        DispatchQueue.main.async(execute: work)
+        // the keyboard always comes back, even when the clipboard does not answer
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { whilePasting { $0.release() } }
     }
 
     /// Continues with the keys pressed during a paste
@@ -203,8 +208,8 @@ final class Typing {
     /// Returns the keys pressed during the paste
     @discardableResult
     private func resume() -> [CGEvent] {
-        defer { (held, limit) = (nil, nil) }
-        limit?.invalidate()
+        defer { (held, pasting) = (nil, nil) }
+        pasting?.cancel()
         return held ?? []
     }
 

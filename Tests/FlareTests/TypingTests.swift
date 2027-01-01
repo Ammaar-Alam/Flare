@@ -80,6 +80,21 @@ struct TypingTests {
         #expect(!typing.handle(key("a"), post: { _ in }))
     }
 
+    @Test func textFromAnotherToolArrivesWhole() {
+        #expect(type("SAFE:so") == "SAFE:so")
+        #expect(type("a :so") == "a :so")
+        let event = key("b")
+        event.keyboardSetUnicodeString(stringLength: 4, unicodeString: Array("b:hi".utf16))
+        #expect(typing.handle(event) { _ in Issue.record("typed") })
+    }
+
+    @Test @MainActor func aCancelledPasteLeavesTheClipboardAlone() async throws {
+        typing.onPaste = { _, _, _, _ in Issue.record("asked for the clipboard") }
+        #expect(type("a :bye:") == "a :bye")
+        typing.reset()
+        try await Task.sleep(for: .milliseconds(50))
+    }
+
     @Test func replacesASelectionInOneStep() {
         var keys = 0
         typing.preferences.disabledWebsites = []

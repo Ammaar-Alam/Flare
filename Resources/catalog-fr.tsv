@@ -2548,8 +2548,8 @@ symbol	Punctuation	¿	inverted question mark	inverted-question-mark
 symbol	Punctuation	‐	hyphen	hyphen		
 symbol	Punctuation	‑	non-breaking hyphen	non-breaking-hyphen		
 symbol	Punctuation	‒	figure dash	figure-dash		
-symbol	Punctuation	–	en dash	en-dash|en-dash		
-symbol	Punctuation	—	em dash	em-dash|em-dash		
+symbol	Punctuation	–	en dash	en-dash		
+symbol	Punctuation	—	em dash	em-dash		
 symbol	Punctuation	―	horizontal bar	horizontal-bar		
 symbol	Punctuation	‖	double vertical line	double-vertical-line		
 symbol	Punctuation	‗	double low line	double-low-line		
@@ -2563,7 +2563,7 @@ symbol	Punctuation	„	double low-9 quotation mark	double-low-9-quotation-mark
 symbol	Punctuation	‟	double high-reversed-9 quotation mark	double-high-reversed-9-quotation-mark		
 symbol	Punctuation	†	dagger	dagger		
 symbol	Punctuation	‡	double dagger	double-dagger		
-symbol	Punctuation	•	bullet	bullet|bullet		
+symbol	Punctuation	•	bullet	bullet		
 symbol	Punctuation	‣	triangular bullet	triangular-bullet		
 symbol	Punctuation	․	one dot leader	one-dot-leader		
 symbol	Punctuation	‥	two dot leader	two-dot-leader		

@@ -106,7 +106,7 @@ def symbols(taken):
                 # skips lookalikes that Unicode treats as the same character, such as ohm and omega
                 if name and character not in taken and unicodedata.normalize("NFC", character) == character:
                     taken.add(character)
-                    yield "symbol", category, character, name, ALIASES.get(character, []) + [name.replace(" ", "-")], [], []
+                    yield "symbol", category, character, name, dict.fromkeys(ALIASES.get(character, []) + [name.replace(" ", "-")]), [], []
 
 
 def emoticons(root):

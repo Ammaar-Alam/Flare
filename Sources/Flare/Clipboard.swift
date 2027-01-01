@@ -32,9 +32,9 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         let change = board.changeCount
         loan.previous = (board.pasteboardItems ?? []).map { item in
             Contents(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type, $0) } })
-        }.filter { !$0.isEmpty }
-        if loan.previous.isEmpty, board.types?.isEmpty == false {
-            // macOS did not let Flare read it, so it could not be put back
+        }
+        if loan.previous.contains(where: \.isEmpty) || loan.previous.isEmpty && board.types?.isEmpty == false {
+            // some of it cannot be read, so it could not be put back
             NSSound.beep()
             onDone()
             return
