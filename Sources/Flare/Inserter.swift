@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 
 /// Presses keys in the front app
 enum Inserter {
@@ -26,11 +26,16 @@ enum Inserter {
         if !chunk.isEmpty { press(key: 0, typing: chunk, post: post) }
     }
 
-    /// Presses Command-V
-    static func paste(post: (CGEvent) -> Void = { $0.post(tap: .cgSessionEventTap) }) {
-        // the key that types v is somewhere else on some keyboards
-        let key = (0..<50).first { CGEvent(keyboardEventSource: source, virtualKey: $0, keyDown: true)?.characters == "v" }
-        press(key: key ?? 9, flags: .maskCommand, post: post)
+    /// The key that is v while Command is held, which some layouts put somewhere else. Call on the main thread
+    static var pasteKey: CGKeyCode {
+        (0..<50).first { key in
+            CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true)
+                .flatMap(NSEvent.init)?.characters(byApplyingModifiers: .command) == "v"
+        } ?? 9
+    }
+
+    static func paste(with key: CGKeyCode, post: (CGEvent) -> Void) {
+        press(key: key, flags: .maskCommand, post: post)
     }
 
     private static func press(key: CGKeyCode, typing units: [UniChar] = [], flags: CGEventFlags = [], post: (CGEvent) -> Void) {

@@ -16,6 +16,13 @@ struct SearchTests {
         #expect(!find("ocket").contains("🚀"))
     }
 
+    @Test func everyShortcodeFindsItsItem() {
+        let search = Search(items: english, uses: [:])
+        for item in english {
+            for shortcode in item.shortcodes { #expect(search.item(named: shortcode)?.id == item.id) }
+        }
+    }
+
     @Test func spellingOfShortcodesDoesNotMatter() {
         #expect(find("rolling_ey") == find("Rolling-Ey"))
         #expect(find("rolling_ey").first == "🙄")
@@ -109,13 +116,6 @@ struct LibraryTests {
         #expect(library.search.item(named: "rolling_eyes")?.id == "🚀")
     }
 
-    @Test func everyShortcodeFindsItsItem() {
-        let search = Search(items: english, uses: [:])
-        for item in english {
-            for shortcode in item.shortcodes { #expect(search.item(named: shortcode)?.id == item.id) }
-        }
-    }
-
     @Test func mergingLeavesAMovedShortcutWhereItIs() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let library = Library(catalog: english, folder: folder)
@@ -173,6 +173,17 @@ struct LibraryTests {
         try Data("png".utf8).write(to: original)
         try Library(catalog: english, folder: folder).add(images: [original])
         #expect(Library(catalog: english, folder: folder).search.items.contains { $0.kind == .image && $0.shortcodes.contains("image") })
+    }
+
+    @Test func unreadableFileIsNeverReplaced() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Library(catalog: english, folder: folder).add(text: "mine", shortcut: "mine")
+        func allow(_ permissions: Int) throws { try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: folder.path) }
+        try allow(0)
+        let library = Library(catalog: english, folder: folder)
+        try allow(0o755)
+        #expect(throws: CocoaError.self) { try library.add(text: "other", shortcut: "other") }
+        #expect(Library(catalog: english, folder: folder).search.item(named: "mine")?.id == "mine")
     }
 
     @Test func damagedFileIsKept() throws {

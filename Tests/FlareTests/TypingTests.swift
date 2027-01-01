@@ -11,6 +11,11 @@ struct TypingTests {
         Item(kind: .text, category: "", content: "Best,\nSam", name: "", shortcodes: ["bye"])
     ], uses: [:]))
 
+    init() {
+        // nothing may reach the app in front
+        typing.post = { _ in }
+    }
+
     /// Types into an empty pretend text field and returns what it ends up with
     private func type(_ text: String, then keys: [CGKeyCode] = [], flags: CGEventFlags = []) -> String {
         var field = ""
@@ -76,8 +81,11 @@ struct TypingTests {
         #expect(type("a :bye:") == "a :bye")
         for _ in 0..<50 where finish == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(finish != nil)
-        // released keys go to the system, so only the waiting is checked here
-        #expect(!typing.handle(key("a"), post: { _ in }))
+        var released = ""
+        typing.post = { if $0.type == .keyDown { released += $0.characters } }
+        for character in "abc" { #expect(!typing.handle(key(character), post: { _ in })) }
+        finish?()
+        #expect(released == ":abc")
     }
 
     @Test func textFromAnotherToolArrivesWhole() {
@@ -106,9 +114,12 @@ struct TypingTests {
     }
 
     @Test @MainActor func aFailedPasteLeavesWhatWasTyped() async throws {
+        var returned = ""
+        typing.post = { if $0.type == .keyDown { returned += $0.characters } }
         typing.onPaste = { $0.done() }
         #expect(type("a :bye:") == "a :bye")
         try await Task.sleep(for: .milliseconds(100))
+        #expect(returned == ":")
         // the closing trigger that came back is text, so these letters are no shortcode
         for character in "so" { _ = typing.handle(key(character), post: { _ in }) }
         #expect(typing.handle(key("\r"), post: { _ in Issue.record("inserted") }))
@@ -142,7 +153,8 @@ struct TypingTests {
 
     @Test func aClickAfterThePopupClosedDoesNothing() {
         #expect(type("text :so", then: [53]) == "text :so")
-        typing.insert(Item(kind: .emoji, category: "", content: "😭", name: "", shortcodes: ["sob"])) { _ in Issue.record("typed") }
+        typing.post = { _ in Issue.record("typed") }
+        typing.insert(Item(kind: .emoji, category: "", content: "😭", name: "", shortcodes: ["sob"]))
     }
 
     private func press(_ key: CGKeyCode) -> CGEvent {

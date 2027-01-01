@@ -33,6 +33,9 @@ final class Typing {
     /// The app that gets the keys right now, called on the listener's thread
     var destination: () -> pid_t? = { nil }
 
+    /// Sends keys that do not answer one from the listener
+    var post: (CGEvent) -> Void = { $0.post(tap: .cgSessionEventTap) }
+
     var search: Search
     var preferences = Preferences() { didSet { configure() } }
     var isPaused = false
@@ -103,7 +106,7 @@ final class Typing {
     }
 
     /// Does nothing when the popup closed in the meantime
-    func insert(_ item: Item, post: (CGEvent) -> Void = { $0.post(tap: .cgSessionEventTap) }) {
+    func insert(_ item: Item) {
         guard matches.contains(where: { $0.item.id == item.id }) else { return }
         insert(item, replacing: matcher.typed, post: post)
     }
@@ -133,7 +136,7 @@ final class Typing {
         if !matches.isEmpty {
             switch key {
             case 36, 48, 76: // return, tab, enter
-                if selected < matches.count { insert(matches[selected].item, post: post) } else { browse() }
+                if selected < matches.count { insert(matches[selected].item, replacing: matcher.typed, post: post) } else { browse() }
                 return false
             case 53: // escape
                 reset()
@@ -197,13 +200,14 @@ final class Typing {
         // does nothing once the paste was cancelled or is over
         let whilePasting = { [self] (change: @escaping (Typing) -> Void) in perform { if let current, $0.pasting === current { change($0) } } }
         let work = DispatchWorkItem { [self] in
+            let key = Inserter.pasteKey
             onPaste?(Paste(item: item, text: text, isCancelled: { current?.isCancelled ?? true }, press: {
                 whilePasting {
                     // Flare may not have heard of an app switch yet
                     guard $0.destination() == app else { return $0.reset() }
                     $0.held?.removeFirst(closing == nil ? 0 : 1)
-                    $0.remove(typed) { $0.post(tap: .cgSessionEventTap) }
-                    Inserter.paste()
+                    $0.remove(typed, post: $0.post)
+                    Inserter.paste(with: key, post: $0.post)
                     $0.search.recordUse(of: item.id)
                     DispatchQueue.main.async { self.onInsert?(item, nil) }
                 }
@@ -216,7 +220,7 @@ final class Typing {
     }
 
     /// Continues with the keys pressed during a paste
-    private func release(post: (CGEvent) -> Void = { $0.post(tap: .cgSessionEventTap) }) {
+    private func release() {
         for event in resume() where handle(event, isAllowed: true, post: post) {
             event.setIntegerValueField(.eventSourceUserData, value: Inserter.mark)
             post(event)

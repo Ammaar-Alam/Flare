@@ -79,7 +79,7 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         self.ending = ending
     }
 
-    /// Ends a loan early. Call before quitting, or the clipboard would be left empty
+    /// Ends a loan early. Call before quitting, or the clipboard would be left empty, and when the cursor moves, or Command-V would paste the loan there
     static func settle() { current?.giveBack() }
 
     private func giveBack() {
@@ -89,7 +89,8 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         // something copied in the meantime stays
         if board.changeCount == change {
             board.prepareForNewContents(with: .currentHostOnly)
-            board.writeObjects(previous.map(Self.item))
+            // tried again, because nothing else has these contents any more
+            _ = (0..<3).contains { _ in board.writeObjects(previous.map(Self.item)) }
         }
         onDone()
     }

@@ -18,13 +18,17 @@ final class Library {
     /// Called when items or shortcuts change, not when an item is used
     @ObservationIgnored var onChange: ((Search) -> Void)?
     private let folder: URL
+    /// Files that could be neither read nor set aside, and must not be replaced
+    private let locked: Set<String>
 
     init(catalog: [Item], folder: URL) {
         self.catalog = catalog
         self.folder = folder
-        uses = Self.read([String: Int].self, "usage.json", in: folder) ?? [:]
-        shortcuts = Self.read([String: [String]].self, "shortcuts.json", in: folder) ?? [:]
-        additions = Self.read([Item].self, "items.json", in: folder) ?? []
+        var locked: Set<String> = []
+        uses = Self.read([String: Int].self, "usage.json", in: folder, locked: &locked) ?? [:]
+        shortcuts = Self.read([String: [String]].self, "shortcuts.json", in: folder, locked: &locked) ?? [:]
+        additions = Self.read([Item].self, "items.json", in: folder, locked: &locked) ?? []
+        self.locked = locked
         rebuild()
     }
 
@@ -146,16 +150,21 @@ final class Library {
         try write(shortcuts, "shortcuts.json")
     }
 
-    private static func read<Value: Decodable>(_ type: Value.Type, _ name: String, in folder: URL) -> Value? {
+    private static func read<Value: Decodable>(_ type: Value.Type, _ name: String, in folder: URL, locked: inout Set<String>) -> Value? {
         let url = folder.appending(path: name)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        if let data = try? Data(contentsOf: url), let value = try? JSONDecoder().decode(type, from: data) { return value }
-        // kept aside, so the next save does not replace something that could be repaired
-        try? FileManager.default.moveItem(at: url, to: folder.appending(path: "\(UUID().uuidString)-damaged-\(name)"))
-        return nil
+        do {
+            return try JSONDecoder().decode(type, from: Data(contentsOf: url))
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        } catch {
+            // kept aside, so the next save does not replace something that could be repaired
+            do { try FileManager.default.moveItem(at: url, to: folder.appending(path: "\(UUID().uuidString)-damaged-\(name)")) } catch { locked.insert(name) }
+            return nil
+        }
     }
 
     private func write(_ value: some Encodable, _ name: String) throws {
+        if locked.contains(name) { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: folder.appending(path: name).path]) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

@@ -96,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 $0.isPaused = !isAllowed
                 $0.reset()
             }
+            Clipboard.settle()
         }
     }
 
