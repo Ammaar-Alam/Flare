@@ -10,6 +10,8 @@ if [[ -z "$identity" ]]; then
 fi
 version="$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resources/Info.plist)"
 FLARE_SIGNING_IDENTITY="$identity" scripts/build-app.sh release
+# the update feed offers releases to Apple silicon only
+lipo build/Flare.app/Contents/MacOS/Flare -verify_arch arm64
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 ditto build/Flare.app "$staging/Flare.app"

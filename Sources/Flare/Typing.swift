@@ -175,17 +175,13 @@ final class Typing {
         let text = item.text(tone: preferences.skinTone)
         // a typed new line would send the message in chat apps
         if item.kind == .image || text.contains(where: \.isNewline) { return paste(item, text, replacing: typed, closing: closing) }
-        remove(typed, post: post)
+        // replacing a selection is one step, deleting shows every letter go in slower apps.
+        // a field that cannot select it is usually still catching up, and the deletions arrive after the letters
+        if !select(typed) { Inserter.delete(typed.count, post: post) }
         Inserter.type(text, post: post)
         search.recordUse(of: item.id)
         reset()
         DispatchQueue.main.async { [onInsert] in onInsert?(item, text) }
-    }
-
-    /// Replacing a selection is one step, deleting shows every letter go in slower apps.
-    /// A field that cannot select it is usually still catching up, and the deletions arrive after the letters
-    private func remove(_ typed: String, post: (CGEvent) -> Void) {
-        if !select(typed) { Inserter.delete(typed.count, post: post) }
     }
 
     /// The shortcode stays until the clipboard is ready, and gets its closing trigger back when that fails
@@ -203,10 +199,11 @@ final class Typing {
             let key = Inserter.pasteKey
             onPaste?(Paste(item: item, text: text, isCancelled: { current?.isCancelled ?? true }, press: {
                 whilePasting {
-                    // Flare may not have heard of an app switch yet
+                    let isSelected = $0.select(typed)
+                    // Flare may not have heard of an app switch yet, and selecting can take a while
                     guard $0.destination() == app else { return $0.reset() }
                     $0.held?.removeFirst(closing == nil ? 0 : 1)
-                    $0.remove(typed, post: $0.post)
+                    if !isSelected { Inserter.delete(typed.count, post: $0.post) }
                     Inserter.paste(with: key, post: $0.post)
                     $0.search.recordUse(of: item.id)
                     DispatchQueue.main.async { self.onInsert?(item, nil) }

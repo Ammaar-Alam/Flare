@@ -125,6 +125,17 @@ struct TypingTests {
         #expect(typing.handle(key("\r"), post: { _ in Issue.record("inserted") }))
     }
 
+    @Test @MainActor func anAppSwitchStopsAPaste() async throws {
+        var app: pid_t = 1
+        typing.destination = { app }
+        typing.select = { _ in app = 2; return false }
+        typing.post = { _ in Issue.record("typed into another app") }
+        typing.onPaste = { $0.press(); $0.done() }
+        #expect(type("a :bye:") == "a :bye")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(app == 2)
+    }
+
     @Test func replacesASelectionInOneStep() {
         var keys = 0
         typing.preferences.disabledWebsites = []
