@@ -58,16 +58,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         typing.onMatches = { [popup] matches, selected in popup.show(matches, selected: selected) }
         typing.onTrigger = { [settings] answer in answer(!Focus.isOn(settings.current.disabledWebsites)) }
         typing.select = Focus.select
+        typing.destination = Focus.destination
         typing.onInsert = { [library, settings] item, text in
             // an alert here would interrupt typing
             do { try library.recordUse(of: item.id) } catch { NSLog("Could not save use counts: %@", error.localizedDescription) }
             if settings.current.copiesToClipboard, let text, let contents = item.clipboardContents(as: text) { Clipboard.copy(contents) }
         }
-        typing.onPaste = { [settings] item, text, press, done in
-            guard let contents = item.clipboardContents(as: text) else { return done() }
-            guard settings.current.copiesToClipboard else { return Clipboard.lend(contents, press: press, onDone: done) }
-            if Clipboard.copy(contents) { press() }
-            done()
+        typing.onPaste = { [settings] paste in
+            guard let contents = paste.item.clipboardContents(as: paste.text), !paste.isCancelled() else { return paste.done() }
+            guard settings.current.copiesToClipboard else { return Clipboard.lend(contents, press: paste.press, onDone: paste.done) }
+            if Clipboard.copy(contents) { paste.press() }
+            paste.done()
         }
         typing.onBrowse = { [weak self] query in self?.showBrowser(searching: query) }
         apply()

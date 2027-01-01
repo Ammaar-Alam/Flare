@@ -30,14 +30,14 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         // the pasteboard keeps the loan until it takes the contents back
         let loan = Clipboard(contents, on: board, onDone: onDone)
         let change = board.changeCount
-        loan.previous = (board.pasteboardItems ?? []).map { item in
+        let items = board.pasteboardItems ?? []
+        loan.previous = items.map { item in
             Contents(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type, $0) } })
         }
-        if loan.previous.contains(where: \.isEmpty) || loan.previous.isEmpty && board.types?.isEmpty == false {
-            // some of it cannot be read, so it could not be put back
+        // all of it has to be readable, or it could not be put back
+        guard zip(items, loan.previous).allSatisfy({ $0.types.count == $1.count }), !items.isEmpty || board.types?.isEmpty != false else {
             NSSound.beep()
-            onDone()
-            return
+            return onDone()
         }
         // something was copied while reading, which can take a while
         guard board.changeCount == change else { return lend(contents, on: board, press: press, onDone: onDone) }

@@ -160,7 +160,7 @@ struct LibraryTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let original = folder.appending(path: "Party Parrot.gif")
         try Data("gif".utf8).write(to: original)
-        try Library(catalog: english, folder: folder).add(image: original)
+        try Library(catalog: english, folder: folder).add(images: [original])
         try FileManager.default.removeItem(at: original)
         let item = try #require(Library(catalog: english, folder: folder).search.item(named: "party-parrot"))
         #expect(try Data(contentsOf: #require(item.file)) == Data("gif".utf8))
@@ -171,7 +171,7 @@ struct LibraryTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let original = folder.appending(path: "🔥.png")
         try Data("png".utf8).write(to: original)
-        try Library(catalog: english, folder: folder).add(image: original)
+        try Library(catalog: english, folder: folder).add(images: [original])
         #expect(Library(catalog: english, folder: folder).search.items.contains { $0.kind == .image && $0.shortcodes.contains("image") })
     }
 

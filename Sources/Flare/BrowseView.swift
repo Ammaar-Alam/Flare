@@ -39,7 +39,7 @@ struct BrowseView: View {
         .sheet(isPresented: $isAddingText) { AddTextView(library: library) { show($0) } }
         .fileImporter(isPresented: $isAddingImages, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
             report {
-                for url in try result.get() { try library.add(image: url) }
+                try library.add(images: result.get())
                 category = Library.own
             }
         }

@@ -71,7 +71,7 @@ struct TypingTests {
 
     @Test @MainActor func keysWaitForAPasteAndArriveInOrder() async throws {
         var finish: (() -> Void)?
-        typing.onPaste = { finish = $3 }
+        typing.onPaste = { finish = $0.done }
         // the shortcode stays until the clipboard is ready
         #expect(type("a :bye:") == "a :bye")
         for _ in 0..<50 where finish == nil { try await Task.sleep(for: .milliseconds(10)) }
@@ -86,10 +86,20 @@ struct TypingTests {
         let event = key("b")
         event.keyboardSetUnicodeString(stringLength: 4, unicodeString: Array("b:hi".utf16))
         #expect(typing.handle(event) { _ in Issue.record("typed") })
+        // also when it comes as the Return key with the popup open
+        #expect(type("a :so") == "a :so")
+        event.setIntegerValueField(.keyboardEventKeycode, value: 36)
+        #expect(typing.handle(event) { _ in Issue.record("typed") })
+    }
+
+    @Test func keysFromAPasteNeedNoWebsiteAnswer() {
+        typing.preferences.disabledWebsites = ["slack.com"]
+        let isPassedOn = ":sob:".map { typing.handle(key($0), isAllowed: true, post: { _ in }) }
+        #expect(isPassedOn == [true, true, true, true, false])
     }
 
     @Test @MainActor func aCancelledPasteLeavesTheClipboardAlone() async throws {
-        typing.onPaste = { _, _, _, _ in Issue.record("asked for the clipboard") }
+        typing.onPaste = { _ in Issue.record("asked for the clipboard") }
         #expect(type("a :bye:") == "a :bye")
         typing.reset()
         try await Task.sleep(for: .milliseconds(50))

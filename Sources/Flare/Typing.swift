@@ -1,5 +1,15 @@
 import AppKit
 
+/// An item on its way through the clipboard
+struct Paste {
+    let item: Item
+    let text: String
+    let isCancelled: () -> Bool
+    /// Call once the clipboard is ready
+    let press: () -> Void
+    let done: () -> Void
+}
+
 /// Listens to typing in every app, picks matches and inserts the chosen one
 ///
 /// The listener has its own thread, so a busy window never delays typing. State belongs to that thread, use perform to change it
@@ -13,12 +23,15 @@ final class Typing {
     /// An item was inserted, as this text unless it was pasted
     var onInsert: ((Item, String?) -> Void)?
     /// Asks for the clipboard to hold an item that cannot be typed. Typing waits from here until done
-    var onPaste: ((Item, String, _ press: @escaping () -> Void, _ done: @escaping () -> Void) -> Void)?
+    var onPaste: ((Paste) -> Void)?
     /// Asks for the browser, searching for what was typed
     var onBrowse: ((String) -> Void)?
 
     /// Selects the text before the cursor if the app allows it, called on the listener's thread
     var select: (String) -> Bool = { _ in false }
+
+    /// The app that gets the keys right now, called on the listener's thread
+    var destination: () -> pid_t? = { nil }
 
     var search: Search
     var preferences = Preferences() { didSet { configure() } }
@@ -95,8 +108,8 @@ final class Typing {
         insert(item, replacing: matcher.typed, post: post)
     }
 
-    /// Returns whether the key goes on to the front app
-    func handle(_ event: CGEvent, post: (CGEvent) -> Void) -> Bool {
+    /// Returns whether the key goes on to the front app. Keys from during a paste are still on the website it was allowed on
+    func handle(_ event: CGEvent, isAllowed: Bool = false, post: (CGEvent) -> Void) -> Bool {
         if event.getIntegerValueField(.eventSourceUserData) == Inserter.mark { return true }
         if held != nil {
             if let copy = event.copy() { held?.append(copy) }
@@ -108,6 +121,11 @@ final class Typing {
         }
         if isPaused { return true }
         if !event.flags.isDisjoint(with: [.maskCommand, .maskControl]) {
+            reset()
+            return true
+        }
+        // text from another tool has to arrive whole
+        if event.characters.count > 1 {
             reset()
             return true
         }
@@ -131,8 +149,6 @@ final class Typing {
             matcher.delete()
         case 51, 115...117, 119, 121, 123...126: // option delete, forward delete, arrows and page keys
             matcher.reset()
-        case _ where event.characters.count > 1: // text from another tool, which has to arrive whole
-            matcher.reset()
         default:
             if let character = event.characters.first {
                 let typed = matcher.typed
@@ -140,7 +156,7 @@ final class Typing {
                     insert(item, replacing: typed, closing: event.copy(), post: post)
                     return false
                 }
-                if matcher.isOpening, !preferences.disabledWebsites.isEmpty { check() }
+                if matcher.isOpening, !isAllowed, !preferences.disabledWebsites.isEmpty { check() }
             }
         }
         search(for: matcher.query)
@@ -173,20 +189,23 @@ final class Typing {
     private func paste(_ item: Item, _ text: String, replacing typed: String, closing: CGEvent?) {
         reset()
         held = closing.map { [$0] } ?? []
+        let app = destination()
         // weak, because the work holds on to it too
         weak var current: DispatchWorkItem?
         // does nothing once the paste was cancelled or is over
         let whilePasting = { [self] (change: @escaping (Typing) -> Void) in perform { if let current, $0.pasting === current { change($0) } } }
         let work = DispatchWorkItem { [self] in
-            onPaste?(item, text, {
+            onPaste?(Paste(item: item, text: text, isCancelled: { current?.isCancelled ?? true }, press: {
                 whilePasting {
+                    // Flare may not have heard of an app switch yet
+                    guard $0.destination() == app else { return $0.reset() }
                     $0.held?.removeFirst(closing == nil ? 0 : 1)
                     $0.remove(typed) { $0.post(tap: .cgSessionEventTap) }
                     Inserter.paste()
                     $0.search.recordUse(of: item.id)
                     DispatchQueue.main.async { self.onInsert?(item, nil) }
                 }
-            }, { whilePasting { $0.release() } })
+            }, done: { whilePasting { $0.release() } }))
         }
         (pasting, current) = (work, work)
         DispatchQueue.main.async(execute: work)
@@ -196,7 +215,7 @@ final class Typing {
 
     /// Continues with the keys pressed during a paste
     private func release(post: (CGEvent) -> Void = { $0.post(tap: .cgSessionEventTap) }) {
-        for event in resume() where handle(event, post: post) {
+        for event in resume() where handle(event, isAllowed: true, post: post) {
             event.setIntegerValueField(.eventSourceUserData, value: Inserter.mark)
             post(event)
             // the real one came while the key was held back

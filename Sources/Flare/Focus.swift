@@ -80,6 +80,12 @@ final class Focus: NSObject {
         NSWorkspace.shared.frontmostApplication.map { AXUIElementCreateApplication($0.processIdentifier) }
     }
 
+    /// The app whose window is in front, known before macOS tells Flare about an app switch. Works from any thread
+    nonisolated static func destination() -> pid_t? {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        return windows?.first { $0[kCGWindowLayer as String] as? Int == 0 }?[kCGWindowOwnerPID as String] as? pid_t
+    }
+
     nonisolated private static func field() -> AXUIElement? {
         app().flatMap { copy($0, kAXFocusedUIElementAttribute) }.map { $0 as! AXUIElement }
     }

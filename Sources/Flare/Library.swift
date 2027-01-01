@@ -56,14 +56,22 @@ final class Library {
         try addShortcut(shortcut, to: text)
     }
 
-    /// Copies the file, so moving the original does not matter. The file name becomes the shortcut
-    func add(image original: URL) throws {
-        let shortcut = Self.shortcode(from: original.deletingPathExtension().lastPathComponent)
-        let name = "\(UUID().uuidString).\(original.pathExtension.lowercased())"
+    /// Copies the files, so moving the originals does not matter. Each file name becomes a shortcut
+    func add(images originals: [URL]) throws {
         try FileManager.default.createDirectory(at: images, withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: original, to: images.appending(path: name))
-        additions.append(Item(kind: .image, category: Self.own, content: name, name: original.deletingPathExtension().lastPathComponent, shortcodes: []))
-        try addShortcut(shortcut.isEmpty ? "image" : shortcut, to: name)
+        // the ones before a file that fails are kept
+        let result = Result {
+            for original in originals {
+                let title = original.deletingPathExtension().lastPathComponent
+                let name = "\(UUID().uuidString).\(original.pathExtension.lowercased())"
+                try FileManager.default.copyItem(at: original, to: images.appending(path: name))
+                additions.append(Item(kind: .image, category: Self.own, content: name, name: title, shortcodes: []))
+                let shortcut = Self.shortcode(from: title)
+                assign(shortcut.isEmpty ? "image" : shortcut, to: name)
+            }
+        }
+        try save()
+        try result.get()
     }
 
     /// Keeps the shortcuts and the count
@@ -89,9 +97,13 @@ final class Library {
     func addShortcut(_ text: String, to id: Item.ID) throws {
         let shortcut = Self.shortcode(from: text)
         guard !shortcut.isEmpty else { return }
+        assign(shortcut, to: id)
+        try save()
+    }
+
+    private func assign(_ shortcut: String, to id: Item.ID) {
         shortcuts = shortcuts.mapValues { $0.filter { Search.fold($0) != Search.fold(shortcut) } }.filter { !$0.value.isEmpty }
         shortcuts[id, default: []].append(shortcut)
-        try save()
     }
 
     func removeShortcut(_ shortcut: String, from id: Item.ID) throws {
