@@ -5,6 +5,8 @@ struct Paste {
     let item: Item
     let text: String
     let isCancelled: () -> Bool
+    /// Takes effect at once, also while the listener is busy. Call before reset when the cursor moves
+    let cancel: () -> Void
     /// Call once the clipboard is ready
     let press: () -> Void
     let done: () -> Void
@@ -193,15 +195,22 @@ final class Typing {
         let app = destination()
         // weak, because the work holds on to it too
         weak var current: DispatchWorkItem?
-        // does nothing once the paste was cancelled or is over
-        let whilePasting = { [self] (change: @escaping (Typing) -> Void) in perform { if let current, $0.pasting === current { change($0) } } }
+        // Flare may not have heard of an app switch yet
+        let isHere = { [destination] in current?.isCancelled == false && destination() == app }
+        // does nothing once the paste is over
+        let whilePasting = { [self] (change: @escaping (Typing) -> Void) in
+            perform {
+                guard let current, $0.pasting === current else { return }
+                isHere() ? change($0) : $0.reset()
+            }
+        }
         let work = DispatchWorkItem { [self] in
             let key = Inserter.pasteKey
-            onPaste?(Paste(item: item, text: text, isCancelled: { current?.isCancelled ?? true }, press: {
+            onPaste?(Paste(item: item, text: text, isCancelled: { current?.isCancelled ?? true }, cancel: { current?.cancel() }, press: {
                 whilePasting {
                     let isSelected = $0.select(typed)
-                    // Flare may not have heard of an app switch yet, and selecting can take a while
-                    guard $0.destination() == app else { return $0.reset() }
+                    // selecting can take a while
+                    guard isHere() else { return $0.reset() }
                     $0.held?.removeFirst(closing == nil ? 0 : 1)
                     if !isSelected { Inserter.delete(typed.count, post: $0.post) }
                     Inserter.paste(with: key, post: $0.post)

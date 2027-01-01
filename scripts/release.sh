@@ -12,6 +12,11 @@ version="$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resourc
 FLARE_SIGNING_IDENTITY="$identity" scripts/build-app.sh release
 # the update feed offers releases to Apple silicon only
 lipo build/Flare.app/Contents/MacOS/Flare -verify_arch arm64
+# installed copies refuse an update signed with another key
+if [[ "$(.build/artifacts/sparkle/Sparkle/bin/generate_keys -p)" != "$(/usr/libexec/PlistBuddy -c "Print SUPublicEDKey" Resources/Info.plist)" ]]; then
+    echo "The update key in the login keychain is not the one in Resources/Info.plist." >&2
+    exit 1
+fi
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 ditto build/Flare.app "$staging/Flare.app"

@@ -136,6 +136,31 @@ struct TypingTests {
         #expect(app == 2)
     }
 
+    @Test @MainActor func aClickWhileSelectingStopsAPaste() async throws {
+        var paste: Paste?
+        typing.select = { _ in paste?.cancel(); return false }
+        typing.post = { _ in Issue.record("typed after a click") }
+        typing.onPaste = { paste = $0; $0.press(); $0.done() }
+        #expect(type("a :bye:") == "a :bye")
+        for _ in 0..<50 where paste == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(paste?.isCancelled() == true)
+    }
+
+    @Test @MainActor func heldKeysStayOutOfAnotherApp() async throws {
+        var app: pid_t = 1
+        var finish: (() -> Void)?
+        typing.destination = { app }
+        typing.onPaste = { $0.press(); finish = $0.done }
+        #expect(type("a :bye:") == "a :bye")
+        for _ in 0..<50 where finish == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!typing.handle(key("a"), post: { _ in }))
+        typing.post = { _ in Issue.record("typed into another app") }
+        app = 2
+        finish?()
+        // the keyboard is back
+        #expect(typing.handle(key("b"), post: { _ in }))
+    }
+
     @Test func replacesASelectionInOneStep() {
         var keys = 0
         typing.preferences.disabledWebsites = []
